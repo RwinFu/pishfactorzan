@@ -1,17 +1,16 @@
 import {
   converted,
   blank,
-  example,
+  amount,
   fa,
   latin,
   money,
-  parse,
   calculate,
   validate,
   item,
   today,
 } from './model.mjs'
-import { applyBrand, brands, logoUrl, saveBrand } from './brands.mjs'
+import { applyBrand, brands, demo, profile, saveBrand, letterNumber } from './brands.mjs'
 import { editOnPage, paginate, sizePaper, updateValue } from './paper.mjs'
 import { header, editor, esc, icon, btn, input } from './ui.mjs'
 import * as db from './store.mjs'
@@ -104,10 +103,11 @@ function render() {
 function refresh() {
   const sums = calculate(doc)
   const invalid = sums.lines.includes(null)
-  sums.lines.forEach((value, i) => ($('#line' + i).textContent = money(value)))
+  sums.lines.forEach((value, i) => ($('#line' + i).textContent = money(value, doc.currency)))
   for (const field of ['gross', 'lineOff', 'discount', 'tax', 'total']) {
     $('#' + field).textContent = money(
       invalid || sums.errors[field] || (field === 'tax' && sums.errors.discount) ? null : sums[field],
+      doc.currency,
     )
   }
   $('#line-discount').hidden = !sums.lineOff
@@ -166,9 +166,35 @@ main.addEventListener('input', (e) => {
   const el = e.target,
     k = el.dataset.key ?? el.dataset.path
   if (!k) return
+  if (k === 'layout') {
+    const next = el.value
+    change(() => {
+      const previous = doc.brand && profile(doc.brand, doc.layout)
+      const preset = doc.brand && profile(doc.brand, next)
+      if (doc.title === 'پیش‌فاکتور' || doc.title === 'پیشنهاد مالی')
+        doc.title = next === 'offer' ? 'پیشنهاد مالی' : 'پیش‌فاکتور'
+      if (previous && doc.notes === previous.notes) doc.notes = preset.notes
+      if (next === 'offer' && preset && !doc.letter.website) {
+        doc.letter = { ...doc.letter, website: preset.letter.website, fax: preset.letter.fax }
+        if (!doc.seller.postal && doc.seller.name === preset.seller.name)
+          doc.seller.postal = preset.seller.postal
+      }
+      doc.layout = next
+    })
+    return
+  }
   if (k === 'currency') {
     const currency = el.value
     el.value = doc.currency
+    if ([doc.currency, currency].includes('یورو')) {
+      confirmAction(
+        'تغییر واحد پول به ' + currency,
+        'مبالغ بدون تبدیل نرخ ارز با واحد جدید نمایش داده می‌شوند. قیمت‌ها را پیش از چاپ بررسی کنید.',
+        'فقط تغییر واحد',
+        () => change(() => (doc.currency = currency)),
+      )
+      return
+    }
     const copy = converted(doc)
     show(
       'تغییر واحد پول به ' + currency,
@@ -205,8 +231,8 @@ main.addEventListener('input', (e) => {
       const field = main.querySelector('[data-key="' + k + '"]')
       if (field)
         field.value =
-          field.dataset.num === 'money' && parse(value) !== null
-            ? money(parse(value))
+          field.dataset.num === 'money' && amount(value, doc.currency) !== null
+            ? money(amount(value, doc.currency), doc.currency)
             : field.dataset.num || k === 'number'
               ? fa(value)
               : value
@@ -215,16 +241,16 @@ main.addEventListener('input', (e) => {
 })
 main.addEventListener('focusin', ({ target: el }) => {
   if (el.dataset.num === 'money') {
-    const n = parse(el.value)
-    if (n !== null) el.value = String(n)
+    const n = amount(el.value, doc.currency)
+    if (n !== null) el.value = latin(el.value).replace(/[٬,]/g, '').replace('٫', '.')
     el.select()
   } else if (el.dataset.num) el.select()
 })
 main.addEventListener('focusout', ({ target: el }) => {
   editKey = null
   if (!el.dataset.num) return
-  const n = el.dataset.num === 'money' ? parse(el.value) : null
-  el.value = n === null ? fa(el.value) : money(n)
+  const n = el.dataset.num === 'money' ? amount(el.value, doc.currency) : null
+  el.value = n === null ? fa(el.value) : money(n, doc.currency)
 })
 function parties(which) {
   const previous = []
@@ -280,8 +306,8 @@ function catalog(i) {
   for (const row of list()) {
     if (row.doc.sample || row.doc.currency !== doc.currency) continue
     for (const r of row.doc.items) {
-      const signature = JSON.stringify([r.name, r.unit, r.price])
-      if (!r.name.trim() || parse(r.price) === null || seen.has(signature)) continue
+      const signature = JSON.stringify([r.name, r.unit, r.price, r.maker, r.lead])
+      if (!r.name.trim() || amount(r.price, doc.currency) === null || seen.has(signature)) continue
       seen.add(signature)
       entries.push(r)
     }
@@ -292,9 +318,9 @@ function catalog(i) {
     <input id="lookup" type="search" aria-label="جستجوی کالا" placeholder="جستجوی کالا یا خدمت"><div id="options"></div>`,
     {
       choose: (index) => {
-        const { name, unit, price } = entries[index]
+        const { name, unit, price, maker, lead } = entries[index]
         modal.close()
-        change(() => Object.assign(doc.items[i], { name, unit, price }))
+        change(() => Object.assign(doc.items[i], { name, unit, price, maker, lead }))
       },
     },
   )
@@ -304,7 +330,7 @@ function catalog(i) {
       entries
         .map((r, j) =>
           latin(r.name).toLowerCase().includes(latin(search.value.trim()).toLowerCase())
-            ? `<div class="record" data-row="${j}"><button data-action="choose"><strong>${esc(r.name)}</strong><small>${esc(r.unit)} ‌ | ‌ ${money(parse(r.price))} ${doc.currency}</small></button></div>`
+            ? `<div class="record" data-row="${j}"><button data-action="choose"><strong>${esc(r.name)} ${esc(r.maker)}</strong><small>${esc(r.unit)} ‌ | ‌ ${money(amount(r.price, doc.currency), doc.currency)} ${doc.currency}</small></button></div>`
             : '',
         )
         .join('') || '<p>کالایی با این واحد پول در اسناد شما پیدا نشد.</p>'
@@ -424,15 +450,17 @@ function imageDialog(prop) {
 }
 function create(copy = false, source = doc) {
   const rows = list()
-  const number = db.nextNumber(rows)
+  const serial = db.nextNumber(rows)
+  const number = copy && source.layout === 'invoice' ? serial : letterNumber(serial)
   const fresh = blank(number)
   if (copy) Object.assign(fresh, structuredClone(source), { number, date: today() })
   else if (source.brand) {
     applyBrand(fresh, source.brand)
-    if (!source.sample) fresh.currency = source.currency
+    fresh.currency = source.currency
   } else if (!source.sample) {
     for (const k of [
       'seller',
+      'letter',
       'logo',
       'stamp',
       'currency',
@@ -443,7 +471,10 @@ function create(copy = false, source = doc) {
       'bank',
     ])
       fresh[k] = structuredClone(source[k])
-  } else applyBrand(fresh, 'prm')
+  } else {
+    applyBrand(fresh, 'prm')
+    fresh.currency = 'یورو'
+  }
   openDoc({ doc: fresh })
 }
 function archive() {
@@ -466,7 +497,7 @@ function archive() {
           )
             return ''
           return `<div class="record" data-row="${i}"><button data-action="load"><strong>${esc(d.buyer.name || 'بدون نام')} ${id === key ? '• جاری' : ''}</strong>
-      <small>${esc(fa(d.number))} ‌ | ‌ ${esc(fa(d.date))} ‌ | ‌ ${money(calculate(d).total)} ${d.currency}</small></button>
+      <small>${esc(fa(d.number))} ‌ | ‌ ${esc(fa(d.date))} ‌ | ‌ ${money(calculate(d).total, d.currency)} ${d.currency}</small></button>
       ${btn('copy', 'copy', 'تکثیر سند', 'square')}${btn('download', 'download', 'دانلود سند', 'square')}${btn('delete', 'trash-2', 'حذف سند', 'square danger')}</div>`
         })
         .join('') || '<p>سندی پیدا نشد.</p>'
@@ -535,7 +566,8 @@ function help() {
   show(
     'راهنمای فاکتوریار',
     `<h3>شروع کار</h3><p>روی متن یا اعداد برگه A4 بزنید و همان‌جا ویرایش کنید. برای تنظیم اندازه روی درصد بزرگ‌نمایی بزنید. «ویرایش فرم» همه فیلدها را نشان می‌دهد. سند اول نمونه است. پیش از ساخت سند جدید، با «ذخیره قالب» اطلاعات فروشنده و شرایط دلخواه را برای سربرگ انتخابی ذخیره کنید. از بایگانی می‌توانید یک سند را تکثیر کنید.</p>
-  <h3>ویرایش و محاسبات</h3><p>روی مشخصات طرفین و خانه‌های جدول بزنید. منوی سه نقطه هر ردیف برای جابه‌جایی، تکثیر و انتخاب کالا از بایگانی است. تخفیف ردیف‌ها پیش از تخفیف کل اعمال می‌شود. مالیات روی مانده محاسبه و ارسال در آخر اضافه می‌شود. هر مبلغ به نزدیک‌ترین واحد پول گرد می‌شود.</p>
+  <h3>قالب پیشنهاد مالی</h3><p>مخاطب، متن نامه، برند تجاری، زمان تحویل و اطلاعات پایین نامه را مستقیم روی صفحه ویرایش کنید. هر خط توضیحات یک بند است. جمع نهایی در ستون کناری محاسبه می‌شود. در صورت اعمال تخفیف، مالیات یا ارسال، خلاصه نیز چاپ می‌شود. در غیر این صورت «چاپ جمع نهایی» اختیاری است. برای مهر و امضا روی قسمت پایین سمت چپ برگه بزنید.</p>
+  <h3>ویرایش و محاسبات</h3><p>روی مشخصات طرفین و خانه‌های جدول بزنید. منوی سه نقطه هر ردیف برای جابه‌جایی، تکثیر و انتخاب کالا از بایگانی است. تخفیف ردیف‌ها پیش از تخفیف کل اعمال می‌شود. مالیات روی مانده محاسبه و ارسال در آخر اضافه می‌شود. مبالغ یورو تا دو رقم اعشار و ریال و تومان بدون اعشار محاسبه می‌شوند.</p>
   <h3>خروجی PDF</h3><p>پس از انتخاب چاپ و PDF، در پنجره چاپ گزینه Save as PDF و اندازه A4، مقیاس ۱۰۰٪ و حاشیه صفر را انتخاب کنید. سربرگ و پابرگ مرورگر را خاموش کنید.</p><p>اسناد در این مرورگر ذخیره می‌شوند. برای نگهداری بلندمدت از بایگانی پشتیبان بگیرید.</p>`,
   )
 }
@@ -575,8 +607,13 @@ const actions = {
   whole: () => sizePaper('whole'),
   currency: () => {
     const field = $('[data-key="currency"]')
-    field.value = doc.currency === 'تومان' ? 'ریال' : 'تومان'
-    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.scrollIntoView({ block: 'center' })
+    field.focus()
+    try {
+      field.showPicker?.()
+    } catch {
+      /* Embedded browsers can require a direct tap. */
+    }
   },
   smaller: () => sizePaper(-1),
   bigger: () => sizePaper(1),
@@ -649,7 +686,6 @@ try {
 const initial = rows.find((row) => row.id === current) || rows[0]
 if (initial) openDoc(initial)
 else {
-  const sample = example()
-  applyBrand(sample, 'prm')
+  const sample = demo()
   openDoc({ doc: sample })
 }

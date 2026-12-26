@@ -1,9 +1,28 @@
-export const colors = ['#087f69', '#2563eb', '#7954d6', '#d34c69', '#d57915', '#334155', '#163c88']
+export const colors = [
+  '#087f69',
+  '#2563eb',
+  '#7954d6',
+  '#d34c69',
+  '#d57915',
+  '#334155',
+  '#163c88',
+  '#009b9b',
+]
+export const currencies = ['تومان', 'ریال', 'یورو']
 const digits = '۰۱۲۳۴۵۶۷۸۹'
 export const fa = (s) => String(s).replace(/[0-9]/g, (c) => digits[c])
 export const latin = (s) => String(s).replace(/[۰-۹٠-٩]/g, (c) => c.charCodeAt(0) & 15)
 const formatter = new Intl.NumberFormat('fa-IR')
-export const money = (n) => (n == null ? '—' : formatter.format(n))
+const western = new Intl.NumberFormat('en-US')
+export const precision = (currency) => (currency === 'یورو' ? 2 : 0)
+export const amount = (s, currency) => parse(s, precision(currency))
+export function money(n, currency, english = false) {
+  if (n == null) return '—'
+  const eur = currency === 'یورو'
+  if (!eur && !english) return formatter.format(n)
+  if (!eur) return western.format(n)
+  return western.format(n / 100n) + (n % 100n ? '.' + String(n % 100n).padStart(2, '0') : '')
+}
 const calendar = new Intl.DateTimeFormat('en-US-u-ca-persian', {
   timeZone: 'Asia/Tehran',
   year: 'numeric',
@@ -31,11 +50,42 @@ export const item = (name = '', qty = '1', price = '', unit = 'عدد') => ({
   price,
   unit,
   off: '0',
+  maker: '',
+  lead: '',
 })
+export function letterFields() {
+  return {
+    invocation: 'بسمه تعالی',
+    addressTo: 'حضور محترم',
+    greeting: 'با سلام،',
+    intro: 'احتراماً ضمن تشکر از ارسال استعلام، پیشنهاد قیمت برینگ‌ها به شرح ذیل تقدیم حضور می‌گردد.',
+    delivery: 'تهران – ترخیص شده',
+    payment: 'هفتاد درصد پیش پرداخت',
+    closing: 'با آرزوی توفیق',
+    signer: '',
+    website: '',
+    fax: '',
+  }
+}
+// Existing documents retain their original layout and all previously entered values.
+export function upgrade(d) {
+  if (!d || !Array.isArray(d.items)) return d
+  return {
+    brand: '',
+    layout: 'invoice',
+    letter: letterFields(),
+    showTotal: false,
+    ...d,
+    items: d.items.map((r) => ({ maker: '', lead: '', ...r })),
+  }
+}
 export function blank(number) {
   return {
     number,
-    title: 'پیش‌فاکتور',
+    layout: 'offer',
+    letter: letterFields(),
+    showTotal: false,
+    title: 'پیشنهاد مالی',
     date: today(),
     days: '7',
     currency: 'تومان',
@@ -95,6 +145,7 @@ export function parse(s, places = 0, optional = false) {
 const round = (n, scale) => (n + scale / 2n) / scale
 export function calculate(doc) {
   const errors = {}
+  const places = precision(doc.currency)
   function read(s, key, places = 0, optional = false, max = null) {
     const n = parse(s, places, optional)
     if (n === null || (max !== null && n > max)) {
@@ -102,7 +153,9 @@ export function calculate(doc) {
         max === 10000n
           ? 'درصد باید بین صفر و صد و حداکثر با دو رقم اعشار باشد.'
           : places
-            ? 'تعداد باید مثبت و حداکثر با سه رقم اعشار باشد.'
+            ? key.endsWith('.qty')
+              ? 'تعداد باید مثبت و حداکثر با سه رقم اعشار باشد.'
+              : 'مبلغ یورو باید نامنفی و حداکثر با دو رقم اعشار باشد.'
             : 'مبلغ را به‌صورت عدد صحیح و نامنفی بنویسید.'
       return 0n
     }
@@ -113,7 +166,7 @@ export function calculate(doc) {
   const lines = doc.items.map((row, i) => {
     const qty = read(row.qty, i + '.qty', 3)
     if (!qty) errors[i + '.qty'] = 'تعداد مثبت با حداکثر سه رقم اعشار وارد کنید.'
-    const price = read(row.price, i + '.price')
+    const price = read(row.price, i + '.price', places)
     const off = read(row.off, i + '.off', 2, true, 10000n)
     const total = round(price * qty, 1000n)
     const discount = round(total * off, 10000n)
@@ -125,10 +178,10 @@ export function calculate(doc) {
   const discount =
     doc.mode === 'percent'
       ? round(net * read(doc.discount, 'discount', 2, true, 10000n), 10000n)
-      : read(doc.discount, 'discount', 0, true)
+      : read(doc.discount, 'discount', places, true)
   if (discount > net) errors.discount = 'تخفیف از جمع اقلام بیشتر است.'
   const tax = round((net - discount) * read(doc.tax, 'tax', 2, true, 10000n), 10000n)
-  const shipping = read(doc.shipping, 'shipping', 0, true)
+  const shipping = read(doc.shipping, 'shipping', places, true)
   return {
     lines,
     errors,
@@ -152,7 +205,8 @@ export function validate(doc, sums = calculate(doc)) {
   }
   if (!validDate(doc.date)) errors.date = 'تاریخ شمسی معتبر مثل ۱۴۰۵/۰۱/۱۲ وارد کنید.'
   const days = parse(doc.days)
-  if (!days || days > 3650n) errors.days = 'اعتبار باید بین ۱ تا ۳۶۵۰ روز باشد.'
+  if (doc.layout !== 'offer' && (!days || days > 3650n))
+    errors.days = 'اعتبار باید بین ۱ تا ۳۶۵۰ روز باشد.'
   doc.items.forEach((r, i) => {
     if (!r.name.trim()) errors[i + '.name'] = 'شرح کالا یا خدمت را کامل کنید.'
   })
@@ -178,11 +232,12 @@ function validShape(value, template) {
 }
 export function isDocument(doc) {
   return !!(
-    validShape({ brand: '', ...doc }, blank('')) &&
+    validShape(upgrade(doc), blank('')) &&
+    ['invoice', 'offer'].includes(doc.layout ?? 'invoice') &&
     ['', 'prm', 'bearing'].includes(doc.brand ?? '') &&
     colors.includes(doc.color) &&
     ['percent', 'fixed'].includes(doc.mode) &&
-    ['تومان', 'ریال'].includes(doc.currency) &&
+    currencies.includes(doc.currency) &&
     [['assets/prm.png', 'assets/bearing.svg'].includes(doc.logo) ? '' : doc.logo, doc.stamp].every(
       (s) => !s || (s.length < 400000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s)),
     )
@@ -191,6 +246,7 @@ export function isDocument(doc) {
 
 // Conversion is allowed only if every monetary input can be represented exactly.
 export function converted(doc) {
+  if (doc.currency === 'یورو') return null
   const copy = structuredClone(doc)
   const toRial = doc.currency === 'تومان'
   const fields = copy.items.map((row) => [row, 'price'])

@@ -149,3 +149,36 @@ test('switching seller profiles isolates payment and stamp while preserving the 
   for (const property of ['buyer', 'items', 'number', 'date', 'tax', 'discount', 'currency'])
     assert.deepEqual(doc[property], original[property])
 })
+
+test('euro math uses cents, including tax, fees and fixed discount', async () => {
+  const { money } = await import('../web/model.mjs')
+  const d = {
+    ...blank('1001'),
+    currency: 'یورو',
+    items: [item('A', '2', '۱٬۲۵۰٫۲۵')],
+    mode: 'fixed',
+    discount: '0.50',
+    tax: '10',
+    shipping: '5.03',
+  }
+  const sums = calculate(d)
+  assert.equal(sums.lines[0], 250050n)
+  assert.equal(sums.total, 275503n)
+  assert.equal(money(sums.total, d.currency), '2,755.03')
+  assert.equal(converted(d), null)
+  assert.equal(calculate({ ...d, shipping: '1.234' }).total, null)
+  assert.equal(calculate({ ...d, currency: 'ریال' }).total, null)
+})
+
+test('old documents keep their layout, amounts and item text', async () => {
+  const { upgrade } = await import('../web/model.mjs')
+  const { layout, letter, showTotal, ...legacy } = example()
+  legacy.items = legacy.items.map(({ maker, lead, ...r }) => r)
+  assert.ok(isDocument(legacy))
+  const restored = upgrade(legacy)
+  assert.equal(restored.layout, 'invoice')
+  assert.equal(restored.items[0].maker, '')
+  assert.equal(restored.items[0].name, legacy.items[0].name)
+  assert.equal(calculate(restored).total, 14107500n)
+  assert.equal(db.nextNumber([{ doc: { number: '۴۰۵/پ/۱۲۳۴' } }]), '1235')
+})

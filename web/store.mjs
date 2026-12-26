@@ -1,4 +1,4 @@
-import { isDocument, latin } from './model.mjs'
+import { isDocument, latin, upgrade } from './model.mjs'
 
 const prefix = 'factor-yar:1:'
 const currentKey = 'factor-yar:current'
@@ -18,7 +18,7 @@ export function records() {
     try {
       const row = JSON.parse(localStorage.getItem(key))
       if (!isDocument(row.doc) || !Number.isFinite(row.updated) || !row.rev) throw Error()
-      list.push({ ...row, id: key.slice(prefix.length) })
+      list.push({ ...row, doc: upgrade(row.doc), id: key.slice(prefix.length) })
     } catch {
       skipped++
     }
@@ -41,7 +41,11 @@ export function remove(row) {
 }
 export function nextNumber(list) {
   const numbers = list
-    .map((r) => latin(r.doc.number).trim())
+    .map((r) =>
+      latin(r.doc.number)
+        .trim()
+        .replace(/^\d{3}\/پ\//, ''),
+    )
     .filter((n) => /^\d{1,12}$/.test(n))
     .map(Number)
   return String(Math.max(1000, ...numbers) + 1)

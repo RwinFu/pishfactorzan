@@ -1716,3 +1716,367 @@ hr {
     gap: 6px;
   }
 }
+
+/* The proposal uses the same fixed A4 paper and measured pagination as the invoice. */
+.sheet.offer {
+  padding: 6.5mm 13mm 7.6mm 12.5mm;
+  font:
+    11pt/1.7 'B Nazanin',
+    'Letter Naskh',
+    serif;
+  color: #000;
+}
+.sheet.offer::after {
+  content: '';
+  position: absolute;
+  bottom: 2.1mm;
+  inset-inline: 0;
+  height: 1.55mm;
+  background: var(--ink);
+}
+.offer .letterhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  min-height: 30.3mm;
+  flex-shrink: 0;
+}
+.offer .letter-ref {
+  padding-top: 5mm;
+  max-width: 48%;
+  line-height: 2.2;
+}
+.offer .logo-print {
+  margin-left: -6mm;
+  margin-top: -0.6mm;
+  width: 92mm;
+}
+.offer .logo-print img {
+  width: 91mm;
+  height: 21.5mm;
+  object-fit: fill;
+}
+.offer .flow {
+  display: flex;
+  flex-direction: column;
+}
+.offer .flow > * {
+  flex-shrink: 0;
+}
+.introduction {
+  padding-bottom: 6.1mm;
+  line-height: 1.62;
+}
+.introduction > div:first-child,
+.offer-title {
+  text-align: center;
+}
+.offer-title {
+  font-size: 15.5pt;
+  font-weight: bold;
+  line-height: 1.65;
+}
+.recipient {
+  font-weight: bold;
+  font-size: 13pt;
+  line-height: 1.62;
+}
+.intro-text {
+  padding-right: 10mm;
+}
+.sheet.offer table {
+  font-size: 11pt;
+}
+.sheet.offer .offer-products :is(th, td) {
+  height: 10.3mm;
+  background: white;
+  color: black;
+  border: 1px solid #000;
+  padding: 2px 3px;
+  text-align: center;
+  line-height: 1.45;
+  font-weight: 700;
+}
+.offer .offer-products th {
+  font-size: 10.7pt;
+}
+.offer .offer-products th:first-child {
+  width: 7.5%;
+}
+.offer .offer-products th:nth-child(2) {
+  width: 24.5%;
+}
+.offer .offer-products th:nth-child(3) {
+  width: 8.3%;
+}
+.offer .offer-products th:nth-child(4) {
+  width: 13.6%;
+}
+.offer .offer-products th:nth-child(5) {
+  width: 12.3%;
+}
+.offer .offer-products th:nth-child(6) {
+  width: 16.3%;
+}
+.offer .offer-products td:is(:first-child, :nth-child(2), :nth-child(4), :nth-child(6), :nth-child(7)) {
+  font:
+    800 12pt/1.4 'Segoe UI',
+    'Vazirmatn Variable',
+    sans-serif;
+}
+.offer .offer-products td .model-name {
+  unicode-bidi: plaintext;
+}
+.offer .offer-products td small {
+  display: block;
+  font: 10pt 'Letter Naskh';
+}
+.offer .summary-print {
+  justify-content: flex-end;
+}
+.offer .amounts {
+  max-width: 49%;
+  font-size: 10pt;
+}
+.conditions {
+  padding-top: 5.7mm;
+}
+.offer-terms,
+.conditions {
+  font-weight: 700;
+  line-height: 1.73;
+}
+.offer-terms .editable {
+  display: block;
+}
+.offer-terms .editable > span::before {
+  content: '❖';
+  font:
+    10.5pt Arial,
+    sans-serif;
+  margin-left: 3.3mm;
+}
+.closing {
+  align-self: flex-end;
+  margin-top: auto;
+  text-align: center;
+  width: 70mm;
+  font-weight: 700;
+  line-height: 1.8;
+  padding: 3mm 0 14mm;
+}
+.stamp-space {
+  height: 42mm;
+  margin-bottom: 10mm;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.stamp-space img {
+  width: 66mm;
+  height: 40mm;
+  object-fit: contain;
+}
+.letter-foot {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  position: relative;
+  margin-right: -4mm;
+  min-height: 21mm;
+  line-height: 1.78;
+  font-size: 10.5pt;
+  font-weight: 700;
+}
+.letter-company {
+  border-inline: 1.6px solid #777;
+  min-width: 44mm;
+  max-width: 40%;
+  text-align: center;
+  padding: 0 2mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.letter-company .editable:first-child {
+  color: var(--ink);
+  font-size: 12pt;
+}
+.letter-company .ltr {
+  font:
+    700 11pt/1.72 'Times New Roman',
+    'Liberation Serif',
+    serif;
+}
+.letter-address {
+  padding-right: 3mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  max-width: 63%;
+}
+.letter-address .optional:last-child {
+  margin-inline-start: 4mm;
+}
+.letter-foot .page-number {
+  align-self: end;
+  margin-right: auto;
+  font-size: 9pt;
+}
+.offer.compact {
+  font-size: 10pt;
+  line-height: 1.5;
+}
+.offer.compact .offer-products :is(td, th) {
+  height: 7mm;
+  font-size: 10pt;
+}
+.offer.compact .conditions,
+.offer.compact .offer-terms {
+  line-height: 1.5;
+}
+.offer.compact .closing {
+  padding-bottom: 3mm;
+}
+.offer.compact .stamp-space {
+  height: 26mm;
+  margin-bottom: 2mm;
+}
+.offer.compact .stamp-space img {
+  height: 26mm;
+}
+.doc-options,
+.letter-fields > div:last-child,
+.row-extra {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.doc-options {
+  margin-top: 12px;
+  grid-template-columns: 1.25fr 1fr;
+}
+.doc-options select {
+  display: block;
+  width: 100%;
+  height: 35px;
+  font-size: 12px;
+  margin-top: 3px;
+  padding-inline-start: 7px;
+}
+.letter-fields > div:last-child {
+  margin-top: 14px;
+}
+.letter-fields label:nth-child(4) {
+  grid-column: 1/-1;
+}
+.row-extra {
+  grid-column: 2/7;
+  padding-bottom: 10px;
+}
+.row-extra label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+[data-layout='offer'] .row.product {
+  padding-block: 10px;
+  row-gap: 8px;
+}
+[data-layout='offer'] .fields {
+  grid-template-columns: 1fr 1fr;
+}
+.swatches > div {
+  flex-wrap: wrap;
+}
+.swatches {
+  white-space: nowrap;
+}
+@media screen {
+  .offer .stamp-space:empty::after {
+    content: 'افزودن مهر و امضا';
+    font: 12px 'Vazirmatn Variable';
+    color: #738399;
+    padding: 12px 24px;
+    border: 1px dashed #c5ccd3;
+    border-radius: 6px;
+  }
+  .whole .offer .stamp-space:empty::after,
+  .whole .optional:has(.editable:empty) {
+    visibility: hidden;
+  }
+  .offer .editable:empty:after {
+    font: 12px 'Vazirmatn Variable';
+  }
+  .offer .margin-menu {
+    opacity: 0;
+  }
+  .offer tr:is(:hover, :focus-within) .margin-menu {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .offer .margin-menu {
+    opacity: 1;
+  }
+}
+@media screen and (max-width: 1010px) {
+  [data-view='paper'] .brand-picker {
+    flex-wrap: wrap;
+  }
+  .doc-options {
+    margin: 0;
+    gap: 5px;
+  }
+  [data-view='paper'] .doc-options {
+    flex: 1;
+    min-width: 215px;
+  }
+  .doc-options select {
+    margin: 0;
+  }
+}
+@media screen and (max-width: 710px) {
+  .row-extra {
+    grid-column: 1/-1;
+  }
+  .row-extra input {
+    display: block;
+    margin-top: 3px;
+  }
+  .product .row-extra label {
+    display: block;
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .product .row-extra label:before {
+    display: none;
+  }
+  .doc-options {
+    margin-top: 8px;
+  }
+  .letter-fields > div:last-child {
+    grid-template-columns: 1fr;
+  }
+}
+@media print {
+  .optional:has(.editable:empty) {
+    visibility: hidden;
+  }
+}
+
+.offer [data-logo='custom'] .logo-print img {
+  object-fit: contain;
+  object-position: left;
+}
+@media screen and (max-width: 1180px) {
+  .swatches > div {
+    gap: 5px;
+  }
+  .swatches button {
+    width: 17px;
+    min-height: 17px;
+  }
+}

@@ -21,6 +21,9 @@ def encode(data):
 for font in assets.glob("*.woff2"):
     fonts = fonts.replace("./" + font.name, "data:font/woff2;base64," + encode(font.read_bytes()))
 
+for font in assets.glob("*.ttf"):
+    fonts = fonts.replace("./" + font.name, "data:font/ttf;base64," + encode(font.read_bytes()))
+
 script = subprocess.check_output(
     ["esbuild", "app.mjs", "--bundle", "--minify", "--charset=utf8"], cwd=web
 ).decode()

@@ -1,4 +1,4 @@
-import { fa, money, parse } from './model.mjs'
+import { fa, money, parse, amount } from './model.mjs'
 import { btn, esc } from './ui.mjs'
 import { logoUrl } from './brands.mjs'
 
@@ -69,6 +69,72 @@ function contact(doc, which, title) {
     ${p.postal ? line('postal', 'کد پستی', fa(p.postal)) : ''}
   </section>`
 }
+function offerSheet(d) {
+  const l = d.letter
+  return element(`<article class="sheet offer ${d.compact ? 'compact' : ''}" style="--ink:${d.color}">
+    <div class="letterhead" data-logo="${d.logo === 'assets/prm.png' ? 'prm' : 'custom'}">
+      <div class="letter-ref"><div>تاریخ: ${editable('date', fa(d.date), 'تاریخ صدور', 'ltr')}</div>
+        <div>شماره نامه: ${editable('number', fa(d.number), 'شماره نامه')}</div></div>
+      <div class="logo-print" data-action="logo">${d.logo ? `<img src="${logoUrl(d.logo)}" alt="لوگو">` : ''}</div>
+    </div>
+    <div class="flow"></div>
+    <div class="letter-foot">
+      <div class="letter-company">
+        ${editable('seller.name', d.seller.name, 'نام فروشنده')}
+        ${editable('letter.website', l.website, 'وب‌سایت', 'ltr')}
+        ${editable('seller.email', d.seller.email, 'ایمیل', 'ltr')}
+      </div>
+      <div class="letter-address">
+        <div>${editable('seller.address', fa(d.seller.address), 'نشانی فروشنده')}</div>
+        <div class="optional">کد پستی: ${editable('seller.postal', fa(d.seller.postal), 'کد پستی', 'ltr')}</div>
+        <div>تلفن: ${editable('seller.phone', fa(d.seller.phone), 'تلفن', 'ltr')} <span class="optional">فکس: ${editable('letter.fax', fa(l.fax), 'فکس', 'ltr')}</span></div>
+      </div>
+      <span class="page-number"></span>
+    </div>
+  </article>`)
+}
+function introduction(d) {
+  const l = d.letter
+  return element(`<div class="introduction">
+    <div>${editable('letter.invocation', l.invocation, 'بسمه تعالی')}</div>
+    <div class="offer-title">" ${editable('title', d.title, 'عنوان')} "</div>
+    <div class="recipient">${editable('letter.addressTo', l.addressTo, 'خطاب')} ${editable('buyer.name', d.buyer.name, 'نام مخاطب')}</div>
+    <div>${editable('letter.greeting', l.greeting, 'سلام')}</div>
+    <div class="intro-text">${editable('letter.intro', l.intro, 'متن مقدمه')}</div>
+  </div>`)
+}
+function offerTable(d) {
+  return element(`<div class="offer-products"><table>
+    <thead><tr><th>ردیف</th><th>شرح کالا</th><th>تعداد</th><th>برند تجاری</th><th>زمان تحویل</th>
+    <th data-action="currency">قیمت واحد (${d.currency})</th><th data-action="currency">قیمت کل (${d.currency})</th></tr></thead>
+    <tbody></tbody></table></div>`)
+}
+function offerRow(r, i, total, unit) {
+  const price = amount(r.price, unit)
+  const cell = (key, text, label, cls = '') => `<td>${editable(i + '.' + key, text, label, cls)}</td>`
+  return element(`<tr data-row="${i}"><td><span class="row-index">${i + 1}<span class="margin-menu">${btn('row', 'ellipsis-vertical', 'عملیات ردیف ' + fa(i + 1), 'square')}</span></span></td>
+    ${cell('name', r.name, 'شرح کالا', 'model-name')}
+    ${cell('qty', fa(r.qty), 'تعداد')}
+    ${cell('maker', r.maker, 'برند تجاری', 'model-name')}
+    ${cell('lead', fa(r.lead), 'زمان تحویل')}
+    ${cell('price', price === null ? r.price : money(price, unit, true), 'قیمت واحد', 'ltr')}
+    <td dir="ltr">${money(total, unit, true)}${unit === 'یورو' && total !== null ? '  €' : ''}
+    ${parse(r.off, 2) > 0n ? `<small dir="rtl">پس از ${esc(fa(r.off))}٪ تخفیف</small>` : ''}</td></tr>`)
+}
+function conditions(d) {
+  return element(`<div class="conditions"><div>توضیحات :</div>
+    <div class="optional">محل تحویل : ‌ ${editable('letter.delivery', d.letter.delivery, 'محل تحویل')}</div>
+    <div class="optional">شرایط پرداخت : ‌ ${editable('letter.payment', d.letter.payment, 'شرایط پرداخت')}</div>
+    ${d.bank ? editable('bank', d.bank, 'اطلاعات پرداخت') : ''}</div>`)
+}
+function closing(d) {
+  return element(`<div class="closing">
+    <div class="stamp-space" data-action="stamp">${d.stamp ? `<img src="${d.stamp}" alt="مهر و امضا">` : ''}</div>
+    <div>${editable('letter.closing', d.letter.closing, 'عبارت پایانی')}</div>
+    <div>${editable('letter.signer', d.letter.signer, 'نام امضاکننده')}</div>
+  </div>`)
+}
+
 function sheet(doc) {
   const logo = doc.logo ? `<img src="${logoUrl(doc.logo)}" alt="لوگو">` : ''
   return element(`<article class="sheet ${doc.compact ? 'compact' : ''}" style="--ink:${doc.color}">
@@ -89,22 +155,25 @@ function table(doc) {
   return element(`<div class="items-print"><div class="table-caption"><b>شرح کالا و خدمات</b><span data-action="currency">مبالغ به ${doc.currency}</span></div>
     <table><thead><tr><th>ردیف</th><th>شرح کالا یا خدمت</th><th>تعداد</th><th>واحد</th><th>قیمت واحد</th><th>تخفیف ٪</th><th>مبلغ کل</th></tr></thead><tbody></tbody></table></div>`)
 }
-function row(r, i, amount) {
+function row(r, i, total, unit) {
   const field = (k, v, label) => `<td>${editable(i + '.' + k, v, label)}</td>`
   return element(`<tr data-row="${i}"><td><span class="row-index">${fa(i + 1)}<span class="margin-menu">${btn('row', 'ellipsis-vertical', 'عملیات ردیف ' + fa(i + 1), 'square')}</span></span></td>
     ${field('name', r.name, 'شرح کالا یا خدمت')}
     ${field('qty', fa(r.qty), 'تعداد')}
     ${field('unit', r.unit, 'واحد')}
-    ${field('price', parse(r.price) === null ? fa(r.price) : money(parse(r.price)), 'قیمت واحد')}
+    ${field('price', amount(r.price, unit) === null ? fa(r.price) : money(amount(r.price, unit), unit), 'قیمت واحد')}
     ${field('off', fa(r.off || '0'), 'تخفیف')}
-    <td><b>${money(amount)}</b></td></tr>`)
+    <td><b>${money(total, unit)}</b></td></tr>`)
 }
 function summary(d, s) {
   const pct = (k, label) => editable(k, fa(d[k] || 0), label) + '٪'
   const line = (label, n, cls = '') =>
     `<div class="sum-line ${cls}"><span>${label}</span><b>${n}</b></div>`
   const amt = (k) =>
-    money(s.lines.includes(null) || s.errors[k] || (k === 'tax' && s.errors.discount) ? null : s[k])
+    money(
+      s.lines.includes(null) || s.errors[k] || (k === 'tax' && s.errors.discount) ? null : s[k],
+      d.currency,
+    )
   return element(`<div class="summary-print">
     <div class="payment"><h3>اطلاعات پرداخت</h3>${editable('bank', d.bank, 'شماره حساب یا شبا')}</div>
     <div class="amounts">
@@ -113,7 +182,7 @@ function summary(d, s) {
       ${line('تخفیف کل ' + (d.mode === 'percent' ? pct('discount', 'تخفیف کل') : ''), d.mode === 'fixed' ? editable('discount', amt('discount'), 'تخفیف کل') : amt('discount'))}
       ${line('مالیات ' + pct('tax', 'مالیات'), amt('tax'))}
       ${line('هزینه ارسال', editable('shipping', amt('shipping'), 'هزینه ارسال'))}
-      ${line('قابل پرداخت', money(s.total) + ' ' + d.currency, 'grand')}
+      ${line('قابل پرداخت', money(s.total, d.currency) + ' ' + d.currency, 'grand')}
     </div>
   </div>`)
 }
@@ -122,13 +191,14 @@ function summary(d, s) {
 // ancestor only after layout so viewport width never changes page breaks.
 export function paginate(doc, s) {
   const paper = $('#paper')
+  const offer = doc.layout === 'offer'
   paper.replaceChildren()
   let flow,
     body,
     overflow = false
   const over = () => flow.scrollHeight > flow.clientHeight
   function page() {
-    const article = sheet(doc)
+    const article = offer ? offerSheet(doc) : sheet(doc)
     paper.append(article)
     flow = article.querySelector('.flow')
     if (flow.clientHeight < 220) overflow = true
@@ -142,19 +212,21 @@ export function paginate(doc, s) {
     if (over()) overflow = true
   }
   function startTable() {
-    const t = table(doc)
+    const t = offer ? offerTable(doc) : table(doc)
     flow.append(t)
     body = t.querySelector('tbody')
   }
   page()
-  block(
-    element(
-      `<div class="contacts">${contact(doc, 'seller', 'فروشنده')}${contact(doc, 'buyer', 'خریدار')}</div>`,
-    ),
-  )
+  if (offer) block(introduction(doc))
+  else
+    block(
+      element(
+        `<div class="contacts">${contact(doc, 'seller', 'فروشنده')}${contact(doc, 'buyer', 'خریدار')}</div>`,
+      ),
+    )
   startTable()
   doc.items.forEach((r, i) => {
-    const tr = row(r, i, s.lines[i])
+    const tr = (offer ? offerRow : row)(r, i, s.lines[i], doc.currency)
     body.append(tr)
     if (over()) {
       if (body.children.length === 1) body.closest('.items-print').remove()
@@ -164,22 +236,40 @@ export function paginate(doc, s) {
       if (over()) overflow = true
     }
   })
-  block(summary(doc, s))
+  if (!offer || doc.showTotal || s.discount || s.tax || s.shipping || s.lineOff) {
+    const totals = summary(doc, s)
+    if (offer) totals.querySelector('.payment').remove()
+    block(totals)
+  }
+  if (offer) block(conditions(doc))
   // Split long notes at the last fitting word, preserving explicit newlines.
   let remaining = doc.notes
   do {
-    const node = element(
-      `<div class="terms"><h3>توضیحات و شرایط</h3>${editable('notes', remaining, 'شرایط فروش و تحویل')}</div>`,
-    )
+    const node = offer
+      ? element(`<div class="offer-terms">${editable('notes', remaining, 'شرایط فروش')}</div>`)
+      : element(
+          `<div class="terms"><h3>توضیحات و شرایط</h3>${editable('notes', remaining, 'شرایط فروش و تحویل')}</div>`,
+        )
+    const text = node.lastElementChild
+    const setNotes = (value) => {
+      if (!offer) {
+        text.textContent = value
+        return
+      }
+      text.innerHTML = value
+        .split('\n')
+        .map((line) => (line.trim() ? `<span>${esc(line)}</span>` : ''))
+        .join('\n')
+    }
+    setNotes(remaining)
     flow.append(node)
     if (!over()) break
-    const text = node.lastElementChild
     const chars = Array.from(remaining)
     let low = 0,
       high = chars.length
     while (low < high) {
       const mid = Math.ceil((low + high) / 2)
-      text.textContent = chars.slice(0, mid).join('')
+      setNotes(chars.slice(0, mid).join(''))
       if (over()) high = mid - 1
       else low = mid
     }
@@ -194,11 +284,12 @@ export function paginate(doc, s) {
     }
     const cut = chars.lastIndexOf(' ', low - 1)
     if (cut > low * 0.8) low = cut + 1
-    text.textContent = chars.slice(0, low).join('')
+    setNotes(chars.slice(0, low).join(''))
     remaining = chars.slice(low).join('')
     if (remaining) page()
   } while (remaining)
-  if (doc.signatures || doc.stamp)
+  if (offer && (doc.signatures || doc.stamp)) block(closing(doc))
+  else if (doc.signatures || doc.stamp)
     block(
       element(`<div class="sign">
     <div data-action="stamp">${doc.signatures ? 'مهر و امضای فروشنده' : ''}${doc.stamp ? `<img alt="مهر" src="${doc.stamp}">` : ''}</div>
@@ -206,7 +297,13 @@ export function paginate(doc, s) {
     )
   paper
     .querySelectorAll('.page-number')
-    .forEach((el, i) => (el.textContent = `صفحه ${fa(i + 1)} از ${fa(paper.children.length)}`))
+    .forEach(
+      (el, i) =>
+        (el.textContent =
+          offer && paper.children.length === 1
+            ? ''
+            : `صفحه ${fa(i + 1)} از ${fa(paper.children.length)}`),
+    )
   $('#pages').textContent = fa(paper.children.length) + ' صفحه A4'
   paper.dataset.overflow = String(overflow)
   sizePaper()
@@ -243,6 +340,10 @@ function placeInput() {
     textAlign: style.textAlign,
     direction: style.direction,
   })
+  if (target.classList.contains('model-name')) {
+    input.style.direction = ''
+    input.dir = 'auto'
+  }
   if (input.tagName === 'TEXTAREA') {
     input.style.height = 'auto'
     input.style.height = Math.min(220, Math.max(58, input.scrollHeight + 3)) + 'px'
@@ -255,7 +356,11 @@ export function editOnPage(doc, el) {
   const pageIndex = [...document.querySelectorAll('.sheet')].indexOf(el.closest('.sheet'))
   const control = $('main [data-key="' + path + '"]')
   const multi =
-    path === 'notes' || path === 'bank' || path.endsWith('.address') || path.endsWith('.name')
+    path === 'notes' ||
+    path === 'letter.intro' ||
+    path === 'bank' ||
+    path.endsWith('.address') ||
+    path.endsWith('.name')
   const input = document.createElement(multi ? 'textarea' : 'input')
   input.id = 'inline'
   input.dataset.page = pageIndex
