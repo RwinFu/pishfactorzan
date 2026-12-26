@@ -1,0 +1,153 @@
+"""Run against the local server with Playwright for Python and Chromium."""
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+URL = os.environ.get("TEST_URL", "http://127.0.0.1:3000/")
+errors = []
+
+
+def workflow(page, folder):
+    page.set_default_timeout(4000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(URL, wait_until="networkidle")
+    loc = page.locator
+
+    def click(action):
+        loc(f'[data-action="{action}"]:visible').first.click()
+
+    def field(name):
+        return loc(f'main [data-key="{name}"]')
+
+    def check_total(value):
+        expect(loc("#total")).to_have_text(value)
+
+    check_total("۱۴٬۱۰۷٬۵۰۰")
+    for width in [320, 390, 710, 768, 960, 1024, 1400]:
+        page.set_viewport_size({"width":width, "height":850})
+        assert page.evaluate("document.body.scrollWidth <= innerWidth"), width
+    click("preview")
+    expect(loc("dialog .sheet tbody tr")).to_have_count(3)
+    click("close")
+    page.pdf(path=str(folder / "sample.pdf"), prefer_css_page_size=True)
+    click("add")
+    field("3.name").fill("تست")
+    field("3.price").fill("۱٬۲۰۰")
+    field("3.qty").fill("۲٫۵")
+    expect(loc("#line3")).to_have_text("۳٬۰۰۰")
+    loc('[data-row="3"] [data-action=row]').click()
+    click("up")
+    expect(field("2.name")).to_have_value("تست")
+    loc('[data-row="2"] [data-action=remove]').click()
+    check_total("۱۴٬۱۰۷٬۵۰۰")
+    click("undo")
+    expect(field("2.name")).to_have_value("تست")
+    click("redo")
+    field("currency").select_option("ریال")
+    click("convert")
+    check_total("۱۴۱٬۰۷۵٬۰۰۰")
+    click("new")
+    expect(field("number")).to_have_value("۱۰۰۲")
+    click("preview")
+    expect(loc("#toast")).to_contain_text("فروشنده")
+    for name in ["seller", "buyer"]:
+        click(name)
+        loc("dialog [data-key=name]").fill(name + " نمونه")
+        loc("dialog [data-key=phone]").fill("۰۲۱۰۰۰۰۰۰۰۰")
+        loc("dialog form button.primary").click()
+    field("0.name").fill('قطعه <نمونه> & "سفید"')
+    field("0.price").fill("۱۰۰۰۰۰")
+    field("0.off").fill("۱۰")
+    field("tax").fill("۱۰")
+    field("mode").select_option("fixed")
+    field("discount").fill("۲۰۰۰")
+    field("shipping").fill("۳۲۰۰")
+    check_total("۱۰۰٬۰۰۰")
+    field("tax").fill("۱۲۰")
+    check_total("—")
+    click("print")
+    expect(loc("#toast")).to_contain_text("درصد")
+    field("tax").fill("10")
+    field("notes").fill("<b>text</b>")
+    field("compact").check()
+    loc('[aria-label="آبی"]').click()
+    image = loc(".brand img").screenshot()
+    click("logo")
+    loc("#image").set_input_files({"name":"test.png","mimeType":"image/png","buffer":image})
+    expect(loc("dialog")).not_to_be_visible()
+    page.reload(wait_until="networkidle")
+    check_total("۱۰۰٬۰۰۰")
+    click("preview")
+    expect(loc("dialog article")).to_have_class("sheet compact")
+    expect(loc("dialog article p")).to_have_text("<b>text</b>")
+    expect(loc("dialog article img")).to_have_count(1)
+    page.evaluate("window.print = () => window.printed = true")
+    loc("dialog [data-action=print]").click()
+    assert page.evaluate("window.printed")
+    click("backup")
+    with page.expect_download() as download:
+        click("export")
+    backup = folder / "backup.json"
+    download.value.save_as(backup)
+    loc("#restore").set_input_files(str(backup))
+    expect(loc("dialog")).not_to_be_visible()
+    click("archive")
+    expect(loc(".record")).to_have_count(4)
+    loc("#search").fill("۱۰۰۲")
+    expect(loc(".record")).to_have_count(2)
+    click("copy")
+    expect(field("number")).to_have_value("۱۰۰۳")
+    click("archive")
+    click("delete")
+    click("confirm")
+    expect(loc(".record")).to_have_count(4)
+    loc("#search").fill("1002")
+    click("load")
+    other = page.context.new_page()
+    other.goto(URL,wait_until="networkidle")
+    expect(loc("#status")).to_have_text("ذخیره شد")
+    other.locator('[data-key="title"]').fill("تغییر در تب دیگر")
+    expect(loc("#warning")).to_contain_text("تب دیگری")
+    click("recover")
+    expect(loc("#status")).to_have_text("ذخیره شد")
+    other.close()
+    page.set_viewport_size({"width":375,"height":812})
+    click("add")
+    loc('[data-row="1"] [data-action=row]').click()
+    click("catalog")
+    loc("#lookup").fill("سفید")
+    click("choose")
+    expect(field("1.name")).to_have_value('قطعه <نمونه> & "سفید"')
+    click("buyer")
+    loc("#previous").select_option("0")
+    expect(loc('dialog [data-key=name]')).to_have_value("buyer نمونه")
+    click("close")
+    field("1.name").fill("لوازم جانبی")
+    field("1.price").fill("۶۰۰")
+    click("preview")
+    expect(loc("dialog .sheet tbody tr")).to_have_count(2)
+    click("close")
+    import json
+    data = json.loads(backup.read_text())
+    long_doc = data["docs"][0]
+    long_doc["items"] = [dict(long_doc["items"][0], name=f"Item {i:03d}") for i in range(100)]
+    data["docs"] = [long_doc]
+    click("backup")
+    loc("#restore").set_input_files({"name":"long.json","mimeType":"application/json","buffer":json.dumps(data).encode()})
+    expect(loc("dialog")).not_to_be_visible()
+    click("archive")
+    click("load")
+    expect(loc("#paper tbody tr")).to_have_count(100)
+    page.pdf(path=str(folder / "long.pdf"), prefer_css_page_size=True)
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        workflow(browser.new_context().new_page(), Path(os.environ.get("TEST_DIR",temp)))
+        browser.close()
+        print("Browser workflow passed")

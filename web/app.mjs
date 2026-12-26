@@ -1,0 +1,562 @@
+import {
+  converted,
+  blank,
+  example,
+  fa,
+  latin,
+  money,
+  parse,
+  calculate,
+  validate,
+  item,
+  today,
+} from './model.mjs'
+import { header, editor, printView, esc, icon, btn, input } from './ui.mjs'
+import * as db from './store.mjs'
+
+const $ = (s) => document.querySelector(s)
+const modal = $('dialog')
+const main = $('main')
+$('#header').innerHTML = header
+let doc,
+  key,
+  revision,
+  saved = false,
+  conflict = false,
+  skipped = 0,
+  editKey = null
+let past = [],
+  future = [],
+  toastTimer,
+  dialogActions = {}
+const historyLimit = 60
+
+function toast(msg) {
+  $('#toast').textContent = msg
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => ($('#toast').textContent = ''), 3800)
+}
+function show(title, body, actions = {}, cls = '') {
+  dialogActions = actions
+  modal.className = cls
+  modal.innerHTML = `<div class="between modal-title"><h2 id="modal-title">${esc(title)}</h2>${btn('close', 'x', 'بستن', 'square')}</div><div class="body">${body}</div>`
+  if (!modal.open) modal.showModal()
+  modal.scrollTop = 0
+}
+function confirmAction(title, message, label, fn) {
+  show(
+    title,
+    `<p>${esc(message)}</p><div class="bottom">${btn('confirm', null, label, 'primary')}${btn('close', null, 'انصراف', 'outline')}</div>`,
+    {
+      confirm: () => {
+        modal.close()
+        fn()
+      },
+    },
+  )
+}
+function list() {
+  try {
+    const data = db.records()
+    skipped = data.skipped
+    return data.list
+  } catch {
+    return []
+  }
+}
+function persist() {
+  saved = false
+  try {
+    const rev = db.save(key, doc, revision)
+    if (rev) {
+      revision = rev
+      saved = true
+      conflict = false
+    } else conflict = true
+  } catch {
+    /* Recovery actions remain available when storage is full or disabled. */
+  }
+}
+function openDoc(row) {
+  key = row?.id ?? db.id()
+  revision = row?.rev ?? null
+  doc = row.doc
+  past = []
+  future = []
+  editKey = null
+  conflict = false
+  modal.close()
+  if (revision) {
+    db.selectRecord(key)
+    saved = true
+  } else persist()
+  render()
+  window.scrollTo(0, 0)
+}
+function render() {
+  main.innerHTML = editor(doc)
+  refresh()
+}
+function refresh() {
+  const sums = calculate(doc)
+  const invalid = sums.lines.includes(null)
+  sums.lines.forEach((value, i) => ($('#line' + i).textContent = money(value)))
+  for (const field of ['gross', 'lineOff', 'discount', 'tax', 'total']) {
+    $('#' + field).textContent = money(
+      invalid || sums.errors[field] || (field === 'tax' && sums.errors.discount) ? null : sums[field],
+    )
+  }
+  $('#line-discount').hidden = !sums.lineOff
+  $('[data-action="undo"]').disabled = !past.length
+  $('[data-action="redo"]').disabled = !future.length
+  $('#status').innerHTML = saved ? icon('circle-check') + 'ذخیره شد' : icon('circle-alert') + 'ذخیره نشد'
+  $('#status').classList.toggle('error', !saved)
+  $('#warning').innerHTML =
+    (!saved
+      ? `<div>${conflict ? 'این سند در تب دیگری تغییر کرده یا حذف شده است.' : 'فضای ذخیره مرورگر پر یا مسدود است.'} ${btn('recover', null, conflict ? 'ذخیره به‌عنوان کپی' : 'تلاش دوباره')} ${btn('export-one', null, 'دانلود سند')}</div>`
+      : '') + (skipped ? 'بعضی سندهای ذخیره‌شده خوانده نشدند و بدون تغییر باقی ماندند.' : '')
+  main.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'))
+  for (const name in sums.errors) {
+    const el = $('[data-key="' + name + '"]')
+    if (el.value.trim()) el.setAttribute('aria-invalid', 'true')
+  }
+  if (!saved) $('#warning').setAttribute('tabindex', '-1')
+  $('#paper').innerHTML = Object.keys(validate(doc)).length
+    ? 'اطلاعات سند کامل نیست. پیش از چاپ، از گزینه پیش‌نمایش استفاده کنید.'
+    : printView(doc)
+}
+function change(fn, field = null) {
+  if (!field || field !== editKey) {
+    past.push(structuredClone(doc))
+    if (past.length > historyLimit) past.shift()
+  }
+  editKey = field
+  future = []
+  fn()
+  persist()
+  if (field) refresh()
+  else render()
+}
+function travel(from, to) {
+  if (!from.length) return
+  editKey = null
+  to.push(doc)
+  doc = from.pop()
+  persist()
+  render()
+}
+
+main.addEventListener('input', (e) => {
+  const el = e.target,
+    k = el.dataset.key
+  if (!k) return
+  if (k === 'currency') {
+    const currency = el.value
+    el.value = doc.currency
+    const copy = converted(doc)
+    show(
+      'تغییر واحد پول به ' + currency,
+      `<p>با تبدیل مبالغ، قیمت‌های واحد، هزینه ارسال و تخفیف ثابت بر اساس هر تومان معادل ۱۰ ریال محاسبه می‌شوند. درصدها ثابت می‌مانند.</p>
+      ${copy ? '' : '<p class="error">تبدیل بدون گرد کردن ممکن نیست. مبالغ ورودی را بررسی کنید.</p>'}
+      <div class="bottom">${btn('convert', null, 'تبدیل مبالغ', 'primary', copy ? '' : 'disabled')}${btn('relabel', null, 'فقط تغییر واحد', 'outline')}</div>`,
+      {
+        convert: () => {
+          modal.close()
+          change(() => (doc = copy))
+        },
+        relabel: () => {
+          modal.close()
+          change(() => (doc.currency = currency))
+        },
+      },
+    )
+    return
+  }
+  if (k === 'mode')
+    return change(() => {
+      doc.mode = el.value
+      doc.discount = '0'
+    })
+  const value =
+    el.type === 'checkbox'
+      ? el.checked
+      : el.dataset.num || k === 'number'
+        ? latin(el.value).replace('٫', '.')
+        : el.value
+  change(() => {
+    if (k.includes('.')) {
+      const [i, prop] = k.split('.')
+      doc.items[i][prop] = value
+    } else doc[k] = value
+  }, k)
+})
+main.addEventListener('focusin', ({ target: el }) => {
+  if (el.dataset.num === 'money') {
+    const n = parse(el.value)
+    if (n !== null) el.value = String(n)
+    el.select()
+  } else if (el.dataset.num) el.select()
+})
+main.addEventListener('focusout', ({ target: el }) => {
+  editKey = null
+  if (!el.dataset.num) return
+  const n = el.dataset.num === 'money' ? parse(el.value) : null
+  el.value = n === null ? fa(el.value) : money(n)
+})
+function parties(which) {
+  const previous = []
+  const seen = new Set()
+  for (const row of list()) {
+    const p = row.doc[which]
+    const signature = JSON.stringify(p)
+    if (row.id === key || row.doc.sample || !p.name || seen.has(signature)) continue
+    seen.add(signature)
+    previous.push(p)
+  }
+  const reuse = previous.length
+    ? `<select id="previous" aria-label="انتخاب از بایگانی"><option value="">انتخاب از بایگانی</option>${previous.map((p, i) => `<option value="${i}">${esc(p.name)} ‌ ${esc(p.phone)}</option>`).join('')}</select>`
+    : ''
+  const fields = {
+    name: 'نام شخص یا شرکت',
+    phone: 'شماره تماس',
+    id: 'کد ملی یا شناسه اقتصادی',
+    postal: 'کد پستی',
+    email: 'ایمیل',
+    address: 'نشانی',
+  }
+  show(
+    'مشخصات ' + (which === 'seller' ? 'فروشنده' : 'خریدار'),
+    `<form class="party-form">${reuse}${Object.entries(fields)
+      .map(
+        ([k, label]) =>
+          `<label>${label}${input(k, doc[which][k], label, k === 'name' ? 'required maxlength="120"' : k === 'address' ? 'maxlength="450"' : 'maxlength="100"')}</label>`,
+      )
+      .join(
+        '',
+      )}<div class="bottom"><button class="primary">ثبت تغییرات</button>${btn('close', null, 'انصراف', 'outline')}</div></form>`,
+  )
+  if (previous.length)
+    $('#previous').onchange = (e) => {
+      const p = previous[e.target.value] ?? doc[which]
+      for (const el of modal.querySelectorAll('input')) el.value = p[el.dataset.key]
+    }
+  modal.querySelector('form').onsubmit = (e) => {
+    e.preventDefault()
+    const p = Object.fromEntries(
+      [...modal.querySelectorAll('input')].map((el) => [el.dataset.key, el.value.trim()]),
+    )
+    if (!p.name) return modal.querySelector('input').focus()
+    modal.close()
+    change(() => (doc[which] = p))
+  }
+  modal.querySelector('input').focus()
+}
+function catalog(i) {
+  const entries = []
+  const seen = new Set()
+  for (const row of list()) {
+    if (row.doc.sample || row.doc.currency !== doc.currency) continue
+    for (const r of row.doc.items) {
+      const signature = JSON.stringify([r.name, r.unit, r.price])
+      if (!r.name.trim() || parse(r.price) === null || seen.has(signature)) continue
+      seen.add(signature)
+      entries.push(r)
+    }
+  }
+  show(
+    'انتخاب کالا از بایگانی',
+    `<p>شرح، واحد و قیمت جایگزین می‌شوند. تعداد و درصد تخفیف ردیف حفظ می‌شوند.</p>
+    <input id="lookup" type="search" aria-label="جستجوی کالا" placeholder="جستجوی کالا یا خدمت"><div id="options"></div>`,
+    {
+      choose: (index) => {
+        const { name, unit, price } = entries[index]
+        modal.close()
+        change(() => Object.assign(doc.items[i], { name, unit, price }))
+      },
+    },
+  )
+  const search = $('#lookup')
+  search.oninput = () => {
+    $('#options').innerHTML =
+      entries
+        .map((r, j) =>
+          latin(r.name).toLowerCase().includes(latin(search.value.trim()).toLowerCase())
+            ? `<div class="record" data-row="${j}"><button data-action="choose"><strong>${esc(r.name)}</strong><small>${esc(r.unit)} ‌ | ‌ ${money(parse(r.price))} ${doc.currency}</small></button></div>`
+            : '',
+        )
+        .join('') || '<p>کالایی با این واحد پول در اسناد شما پیدا نشد.</p>'
+  }
+  search.oninput()
+  search.focus()
+}
+function rowMenu(i) {
+  const end = doc.items.length - 1
+  const move = (delta) => {
+    modal.close()
+    change(() => doc.items.splice(i + delta, 0, doc.items.splice(i, 1)[0]))
+  }
+  show(
+    'ردیف ' + fa(i + 1),
+    `<div class="options">${btn('catalog', 'archive', 'انتخاب کالا از بایگانی')}${btn('copy', 'copy', 'تکثیر ردیف')}${btn('up', 'arrow-up', 'انتقال به بالا', '', !i ? 'disabled' : '')}${btn('down', 'arrow-down', 'انتقال به پایین', '', i === end ? 'disabled' : '')}</div>`,
+    {
+      catalog: () => catalog(i),
+      up: () => move(-1),
+      down: () => move(1),
+      copy: () => {
+        modal.close()
+        change(() => doc.items.splice(i + 1, 0, { ...doc.items[i] }))
+      },
+    },
+  )
+}
+function output(print = false) {
+  const errors = validate(doc)
+  const field = Object.keys(errors)[0]
+  if (field) {
+    const el = $('[data-key="' + field + '"]') || $('[data-action="' + field + '"]')
+    el?.setAttribute('aria-invalid', 'true')
+    el?.focus()
+    toast(errors[field])
+    return
+  }
+  if (print) {
+    modal.close()
+    document.title = doc.title + ' ' + doc.number
+    window.print()
+    document.title = 'فاکتوریار | ساخت پیش‌فاکتور'
+  } else
+    show(
+      'پیش‌نمایش چاپ',
+      `<div class="preview-tools">${btn('print', 'printer', 'چاپ و PDF', 'primary')}${btn('close', 'pencil', 'ادامه ویرایش', 'outline')}</div><div class="preview">${printView(doc)}</div>`,
+      { print: () => output(true) },
+      'wide',
+    )
+}
+function imageDialog(prop) {
+  const title = prop === 'logo' ? 'لوگو' : 'مهر و امضا'
+  show(
+    title,
+    `<p>فایل PNG، JPEG یا WebP تا ۵ مگابایت</p><input type="file" id="image" aria-label="انتخاب تصویر" accept="image/png,image/jpeg,image/webp"><p class="error"></p>${doc[prop] ? btn('clear', 'trash-2', 'حذف ' + title, 'danger') : ''}`,
+    {
+      clear: () => {
+        modal.close()
+        change(() => (doc[prop] = ''))
+      },
+    },
+  )
+  const el = $('#image')
+  el.onchange = async () => {
+    const file = el.files[0]
+    if (!file) return
+    try {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5242880)
+        throw Error()
+      const img = await createImageBitmap(file)
+      const scale = Math.min(1, 340 / img.width, 190 / img.height)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(img.width * scale))
+      canvas.height = Math.max(1, Math.round(img.height * scale))
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+      img.close()
+      if (modal.open && el.isConnected) {
+        modal.close()
+        change(() => (doc[prop] = canvas.toDataURL()))
+      }
+    } catch {
+      if (el.isConnected) modal.querySelector('.error').textContent = 'تصویر معتبر و کم‌حجم انتخاب کنید.'
+    }
+  }
+}
+function create(copy = false, source = doc) {
+  const rows = list()
+  const number = db.nextNumber(rows)
+  const fresh = blank(number)
+  if (copy) Object.assign(fresh, structuredClone(source), { number, date: today() })
+  else if (!source.sample) {
+    for (const k of [
+      'seller',
+      'logo',
+      'stamp',
+      'currency',
+      'color',
+      'title',
+      'signatures',
+      'compact',
+      'bank',
+    ])
+      fresh[k] = structuredClone(source[k])
+  }
+  openDoc({ doc: fresh })
+}
+function archive() {
+  const rows = list()
+  show(
+    'بایگانی پیش‌فاکتورها',
+    `<input id="search" type="search" placeholder="جستجوی شماره، نام خریدار یا تاریخ…" aria-label="جستجو"><div id="results"></div>`,
+    {},
+    'library',
+  )
+  const search = $('#search')
+  function display() {
+    $('#results').innerHTML =
+      rows
+        .map(({ doc: d, id }, i) => {
+          if (
+            !latin([d.number, d.date, d.buyer.name, d.seller.name].join(' '))
+              .toLowerCase()
+              .includes(latin(search.value.trim()).toLowerCase())
+          )
+            return ''
+          return `<div class="record" data-row="${i}"><button data-action="load"><strong>${esc(d.buyer.name || 'بدون نام')} ${id === key ? '• جاری' : ''}</strong>
+      <small>${esc(fa(d.number))} ‌ | ‌ ${esc(fa(d.date))} ‌ | ‌ ${money(calculate(d).total)} ${d.currency}</small></button>
+      ${btn('copy', 'copy', 'تکثیر سند', 'square')}${btn('download', 'download', 'دانلود سند', 'square')}${btn('delete', 'trash-2', 'حذف سند', 'square danger')}</div>`
+        })
+        .join('') || '<p>سندی پیدا نشد.</p>'
+  }
+  dialogActions = {
+    load: (i) => openDoc(rows[i]),
+    copy: (i) => create(true, rows[i].doc),
+    download: (i) => download([rows[i].doc]),
+    delete: (i) =>
+      confirmAction(
+        'حذف سند',
+        'سند شماره ' + fa(rows[i].doc.number) + ' از این مرورگر حذف شود؟',
+        'حذف',
+        () => {
+          try {
+            db.remove(rows[i])
+            if (rows[i].id === key) openDoc(list()[0] || { doc: blank('1001') })
+            archive()
+          } catch {
+            toast('سند تغییر کرده است. بایگانی را دوباره باز کنید.')
+          }
+        },
+      ),
+  }
+  search.oninput = display
+  display()
+  search.focus()
+}
+function download(docs) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify({ format: 'factor-yar:1', docs })], { type: 'application/json' }),
+  )
+  a.download = 'factor-yar-' + today().replaceAll('/', '-') + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+function backup() {
+  show(
+    'پشتیبان‌گیری و بازیابی',
+    `<p>اسناد فقط در همین مرورگر ذخیره می‌شوند. پیش از پاک کردن داده‌ها یا تغییر دستگاه، یک نسخه پشتیبان بگیرید. فایل شامل اطلاعات طرفین و تصاویر است و رمزگذاری نمی‌شود.</p>
+    ${btn('export', 'download', 'دانلود همه اسناد', 'primary')}<hr><h3>بازیابی از فایل</h3><p>سندهای فایل JSON به‌صورت کپی اضافه می‌شوند. سندهای فعلی حفظ می‌شوند.</p>
+    <input type="file" id="restore" accept=".json,application/json" aria-label="فایل پشتیبان"><p class="error"></p>`,
+    {
+      export: () => download([...list().map((r) => r.doc), ...(saved ? [] : [doc])]),
+    },
+  )
+  const el = $('#restore')
+  el.onchange = async () => {
+    const file = el.files[0]
+    if (!file) return
+    try {
+      if (file.size > 15 * 1024 * 1024) throw Error()
+      const raw = await file.text()
+      if (!modal.open || !el.isConnected) return
+      const count = db.restore(raw)
+      modal.close()
+      toast(fa(count) + ' سند به بایگانی اضافه شد.')
+    } catch {
+      if (el.isConnected)
+        modal.querySelector('.error').textContent = 'فایل نامعتبر است یا فضای کافی وجود ندارد.'
+    }
+  }
+}
+function help() {
+  show(
+    'راهنمای فاکتوریار',
+    `<h3>شروع کار</h3><p>سند اول نمونه است. «پیش‌فاکتور جدید» یک فرم خالی باز می‌کند. در سندهای بعدی، اطلاعات فروشنده و ظاهر سند قبلی حفظ می‌شود. از بایگانی می‌توانید یک سند را تکثیر کنید.</p>
+  <h3>ویرایش و محاسبات</h3><p>روی مشخصات طرفین و خانه‌های جدول بزنید. منوی سه نقطه هر ردیف برای جابه‌جایی، تکثیر و انتخاب کالا از بایگانی است. تخفیف ردیف‌ها پیش از تخفیف کل اعمال می‌شود. مالیات روی مانده محاسبه و ارسال در آخر اضافه می‌شود. هر مبلغ به نزدیک‌ترین واحد پول گرد می‌شود.</p>
+  <h3>خروجی PDF</h3><p>پس از انتخاب چاپ و PDF، در پنجره چاپ گزینه Save as PDF و اندازه A4 را انتخاب کنید. سربرگ و پابرگ مرورگر را خاموش کنید.</p><p>اسناد در این مرورگر ذخیره می‌شوند. برای نگهداری بلندمدت از بایگانی پشتیبان بگیرید.</p>`,
+  )
+}
+const actions = {
+  editor: () => window.scrollTo(0, 0),
+  help,
+  backup,
+  archive,
+  new: () => create(),
+  undo: () => travel(past, future),
+  redo: () => travel(future, past),
+  seller: () => parties('seller'),
+  buyer: () => parties('buyer'),
+  add: () => {
+    change(() => doc.items.push(item()))
+    $('[data-key="' + (doc.items.length - 1) + '.name"]').focus()
+  },
+  remove: (i) =>
+    change(() => {
+      doc.items.splice(i, 1)
+      if (!doc.items.length) doc.items.push(item())
+    }),
+  row: rowMenu,
+  color: (_, el) => change(() => (doc.color = el.dataset.color)),
+  logo: () => imageDialog('logo'),
+  stamp: () => imageDialog('stamp'),
+  preview: () => output(),
+  print: () => output(true),
+  recover: () => {
+    if (conflict) {
+      key = db.id()
+      revision = null
+      conflict = false
+    }
+    persist()
+    refresh()
+  },
+  'export-one': () => download([doc]),
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]')
+  if (!el) return
+  const action = el.dataset.action
+  const index = Number(el.closest('[data-row]')?.dataset.row)
+  if (modal.open) {
+    if (action === 'close') modal.close()
+    else dialogActions[action]?.(index, el)
+    return
+  }
+  if (!saved && ['new', 'archive'].includes(action)) {
+    $('#warning').focus()
+    return confirmAction(
+      'سند ذخیره نشده است',
+      'با ادامه، تغییرات ذخیره‌نشده از دست می‌روند. پیش از ادامه می‌توانید با انصراف و انتخاب دانلود سند نسخهٔ پشتیبان بگیرید.',
+      'ادامه بدون ذخیره',
+      () => actions[action](),
+    )
+  }
+  actions[action]?.(index, el)
+})
+window.addEventListener('beforeunload', (e) => {
+  if (!saved) {
+    e.preventDefault()
+    e.returnValue = true
+  }
+})
+window.addEventListener('storage', (e) => {
+  if (e.key === null || e.key === 'factor-yar:1:' + key) {
+    if (e.newValue && JSON.parse(e.newValue).rev === revision) return
+    conflict = true
+    saved = false
+    refresh()
+  }
+})
+const rows = list()
+let current
+try {
+  current = db.current()
+} catch {
+  /* storage disabled */
+}
+openDoc(rows.find((row) => row.id === current) || rows[0] || { doc: example() })
