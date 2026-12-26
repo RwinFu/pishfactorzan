@@ -1,4 +1,5 @@
-import { fa, latin, money, colors, calculate, parse } from './model.mjs'
+import { brands, logoUrl } from './brands.mjs'
+import { fa, latin, money, colors, parse } from './model.mjs'
 export const esc = (s) =>
   String(s).replace(
     /[&<>"']/g,
@@ -30,7 +31,7 @@ export const header = `<div class="container bar">
   <div class="actions push">${btn('help', 'circle-help', 'راهنما', 'square')}<i class="divider"></i>${btn('new', 'plus', 'پیش‌فاکتور جدید', 'primary')}</div>
 </div>`
 
-export function editor(d) {
+export function editor(d, paperMode) {
   function party(key, title, symbol) {
     const p = d[key]
     return `<button class="party" data-action="${key}" aria-label="ویرایش ${title}">
@@ -39,16 +40,26 @@ export function editor(d) {
       <small>${esc([fa(p.phone), p.address].filter(Boolean).join('  ·  ') || 'تلفن، نشانی و اطلاعات بیشتر')}</small></button>`
   }
   const unit = d.currency
-  return `<div class="container">
+  return `<div class="container" id="workspace" data-view="${paperMode ? 'paper' : 'form'}">
     <div class="toolbar">
       <div class="title"><h1>ویرایش پیش‌فاکتور</h1>${d.sample ? '<span class="tag">نمونه</span>' : ''}<span id="status" role="status"></span></div>
       <div class="actions">
       ${btn('undo', 'undo-2', 'برگشت', 'square outline')}${btn('redo', 'redo-2', 'انجام دوباره', 'square outline')}
-      <i class="divider"></i>${btn('preview', 'eye', 'پیش‌نمایش', 'outline')}${btn('print', 'printer', 'چاپ و PDF', 'primary')}</div>
+      <i class="divider"></i>${btn('preview', paperMode ? 'list-ordered' : 'eye', paperMode ? 'ویرایش فرم' : 'نمای A4', 'outline')}${btn('print', 'printer', 'چاپ و PDF', 'primary')}</div>
     </div>
     <div id="warning" role="alert"></div>
     <div class="workspace">
-      <div class="column">
+      <div class="desk">
+        <div class="paper-tools">
+          <div class="actions">${btn('add', 'plus', 'افزودن ردیف', 'light')}${btn('seller', 'building-2', 'فروشنده')}${btn('buyer', 'user-round', 'خریدار')}</div>
+          <div class="actions"><button data-action="whole" aria-pressed="false">کل برگه</button><span id="pages"></span>
+          <button data-action="smaller" aria-label="کوچک‌نمایی">−</button>
+          <button data-action="fit" id="scale" title="اندازه متناسب با صفحه"></button>
+          <button data-action="bigger" aria-label="بزرگ‌نمایی">+</button></div>
+        </div>
+        <div class="canvas"><div class="bounds"><div class="stack"><div id="paper"></div></div></div></div>
+      </div>
+      <div class="column form-view">
         <section class="card info">
           <div class="between">${heading('file-text', 'اطلاعات پیش‌فاکتور')}
             <label class="currency">واحد پول ${select('currency', unit, 'واحد پول', [
@@ -89,6 +100,16 @@ export function editor(d) {
         </section>
       </div>
       <aside class="column">
+        <section class="card brand-picker">
+          <div class="between">${heading('files', 'سربرگ فروشنده')}${btn('save-brand', 'save', 'ذخیره قالب', 'save-profile', !d.brand ? 'disabled' : '')}</div>
+          <div class="presets">${Object.entries(brands)
+            .map(
+              ([id, b]) =>
+                `<button data-action="brand" data-brand="${id}" aria-pressed="${d.brand === id}"><img alt="" src="${logoUrl(b.logo)}">${b.name}</button>`,
+            )
+            .join('')}</div>
+          <small>${icon('pen-line')} برای ویرایش روی متن یا عدد برگه بزنید.</small>
+        </section>
         <section class="card summary">
           ${heading('calculator', 'خلاصه مالی')}
           <div class="between"><span>جمع اقلام</span><b id="gross"></b></div>
@@ -110,8 +131,8 @@ export function editor(d) {
         <section class="card customize">
           ${heading('palette', 'شخصی‌سازی')}
           <label>عنوان سند ${input('title', d.title, 'عنوان سند', 'maxlength="60"')}</label>
-          <div class="between swatches">رنگ قالب<div>${colors.map((c, i) => `<button aria-label="${['سبز', 'آبی', 'بنفش', 'صورتی', 'نارنجی', 'سرمه‌ای'][i]}" data-action="color" data-color="${c}" style="--swatch:${c}" aria-pressed="${c === d.color}">${c === d.color ? icon('check') : ''}</button>`).join('')}</div></div>
-          <div class="images">${['logo', 'stamp'].map((key, i) => `<button data-action="${key}">${d[key] ? `<img src="${d[key]}" alt="">` : icon(i ? 'signature' : 'image-plus')}${i ? 'مهر و امضا' : 'افزودن لوگو'}</button>`).join('')}</div>
+          <div class="between swatches">رنگ قالب<div>${colors.map((c, i) => `<button aria-label="${['سبز', 'آبی', 'بنفش', 'صورتی', 'نارنجی', 'خاکستری', 'سرمه‌ای'][i]}" data-action="color" data-color="${c}" style="--swatch:${c}" aria-pressed="${c === d.color}">${c === d.color ? icon('check') : ''}</button>`).join('')}</div></div>
+          <div class="images">${['logo', 'stamp'].map((key, i) => `<button data-action="${key}">${d[key] ? `<img src="${logoUrl(d[key])}" alt="">` : icon(i ? 'signature' : 'image-plus')}${i ? 'مهر و امضا' : d.logo ? 'تغییر لوگو' : 'افزودن لوگو'}</button>`).join('')}</div>
           <label class="between">جای امضای طرفین<input type="checkbox" data-key="signatures" ${d.signatures ? 'checked' : ''}></label>
           <label class="between">چاپ فشرده<input type="checkbox" data-key="compact" ${d.compact ? 'checked' : ''}></label>
         </section>
@@ -119,40 +140,4 @@ export function editor(d) {
     </div>
     <footer>${icon('hard-drive')} ذخیره روی همین مرورگر ${btn('backup', null, 'دریافت پشتیبان')}</footer>
   </div>`
-}
-
-export function printView(d) {
-  const sums = calculate(d)
-  const contact = (p, title) =>
-    `<div><h3>${title}</h3><strong>${esc(p.name)}</strong>${[
-      ['تلفن', p.phone],
-      ['شناسه', p.id],
-      ['نشانی', p.address],
-      ['کد پستی', p.postal],
-      ['ایمیل', p.email],
-    ]
-      .filter(([, v]) => v)
-      .map(([k, v]) => `<div>${k}‌<span> ‌ | ‌ </span><bdi>${esc(v)}</bdi></div>`)
-      .join('')}</div>`
-  return `<article class="sheet ${d.compact ? 'compact' : ''}" style="--ink:${d.color}">
-    <div class="between letterhead"><div>${d.logo ? `<img src="${d.logo}" alt="لوگو">` : ''}<h1>${esc(d.title)}</h1></div>
-    <div>شماره ‌ ${esc(fa(d.number))}<br>تاریخ صدور ‌ <bdi dir="ltr">${esc(fa(d.date))}</bdi><br>اعتبار ‌ ${esc(fa(d.days))} روز</div></div>
-    <div class="contacts">${contact(d.seller, 'فروشنده')}${contact(d.buyer, 'خریدار')}</div>
-    <div>مبالغ به ${d.currency}</div>
-    <table><thead><tr><th>ردیف</th><th>شرح کالا یا خدمت</th><th>تعداد</th><th>واحد</th><th>قیمت واحد</th><th>تخفیف ٪</th><th>مبلغ کل</th></tr></thead>
-    <tbody>${d.items.map((r, i) => `<tr><td>${fa(i + 1)}</td><td>${esc(r.name)}</td><td>${esc(fa(r.qty))}</td><td>${esc(r.unit)}</td><td>${money(parse(r.price))}</td><td>${esc(fa(r.off || 0))}</td><td>${money(sums.lines[i])}</td></tr>`).join('')}</tbody></table>
-    <div class="totals">${[
-      ['جمع اقلام', sums.gross],
-      ['تخفیف ردیف‌ها', sums.lineOff],
-      ['تخفیف کل' + (d.mode === 'percent' ? ` (${fa(d.discount)}٪)` : ''), sums.discount],
-      ['مالیات (' + fa(d.tax) + '٪)', sums.tax],
-      ['هزینه ارسال', sums.shipping],
-      ['قابل پرداخت', sums.total],
-    ]
-      .filter(([, v], i) => v || !i || i === 5)
-      .map(([k, n]) => `<div class="between">${esc(k)}<b>${money(n)} ${d.currency}</b></div>`)
-      .join('')}</div>
-    ${d.notes ? `<h3>توضیحات و شرایط</h3><p>${esc(d.notes)}</p>` : ''}${d.bank ? `<h3>اطلاعات پرداخت</h3><p>${esc(d.bank)}</p>` : ''}
-    ${d.signatures || d.stamp ? `<div class="sign"><div>${d.signatures ? 'امضای فروشنده' : ''}${d.stamp ? `<img src="${d.stamp}" alt="مهر">` : ''}</div>${d.signatures ? 'امضای خریدار' : ''}</div>` : ''}
-  </article>`
 }

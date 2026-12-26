@@ -1,4 +1,4 @@
-export const colors = ['#087f69', '#2563eb', '#7954d6', '#d34c69', '#d57915', '#334155']
+export const colors = ['#087f69', '#2563eb', '#7954d6', '#d34c69', '#d57915', '#334155', '#163c88']
 const digits = '۰۱۲۳۴۵۶۷۸۹'
 export const fa = (s) => String(s).replace(/[0-9]/g, (c) => digits[c])
 export const latin = (s) => String(s).replace(/[۰-۹٠-٩]/g, (c) => c.charCodeAt(0) & 15)
@@ -54,6 +54,7 @@ export function blank(number) {
     signatures: true,
     compact: false,
     sample: false,
+    brand: '',
   }
 }
 export function example() {
@@ -63,9 +64,7 @@ export function example() {
     sample: true,
     seller: {
       ...party(),
-      name: 'استودیو طراحی آبان',
-      phone: '02188765432',
-      address: 'تهران، خیابان مطهری، پلاک ۲۴',
+      name: 'فروشنده نمونه',
     },
     buyer: {
       ...party(),
@@ -74,9 +73,9 @@ export function example() {
       address: 'تهران، خیابان آزادی، پلاک ۱۲۰',
     },
     items: [
-      item('طراحی هویت بصری', '1', '8500000', 'پروژه'),
-      item('طراحی کارت ویزیت', '2', '750000', 'طرح'),
-      item('چاپ کارت ویزیت', '1000', '3500'),
+      item('رولبرینگ مخروطی SKF 30212', '1', '8500000'),
+      item('بلبرینگ شیار عمیق 6205', '2', '750000'),
+      item('یاتاقان UCP 205', '2', '1750000'),
     ],
     tax: '10',
     discount: '5',
@@ -141,7 +140,7 @@ export function calculate(doc) {
     total: Object.keys(errors).length ? null : net - discount + tax + shipping,
   }
 }
-export function validate(doc) {
+export function validate(doc, sums = calculate(doc)) {
   const errors = {}
   for (const [key, name] of Object.entries({
     title: 'عنوان',
@@ -157,7 +156,7 @@ export function validate(doc) {
   doc.items.forEach((r, i) => {
     if (!r.name.trim()) errors[i + '.name'] = 'شرح کالا یا خدمت را کامل کنید.'
   })
-  return { ...errors, ...calculate(doc).errors }
+  return { ...errors, ...sums.errors }
 }
 
 function validShape(value, template) {
@@ -179,11 +178,12 @@ function validShape(value, template) {
 }
 export function isDocument(doc) {
   return !!(
-    validShape(doc, blank('')) &&
+    validShape({ brand: '', ...doc }, blank('')) &&
+    ['', 'prm', 'bearing'].includes(doc.brand ?? '') &&
     colors.includes(doc.color) &&
     ['percent', 'fixed'].includes(doc.mode) &&
     ['تومان', 'ریال'].includes(doc.currency) &&
-    [doc.logo, doc.stamp].every(
+    [['assets/prm.png', 'assets/bearing.svg'].includes(doc.logo) ? '' : doc.logo, doc.stamp].every(
       (s) => !s || (s.length < 400000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s)),
     )
   )

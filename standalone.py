@@ -27,6 +27,9 @@ script = subprocess.check_output(
 logo = "data:image/svg+xml;base64," + encode((assets / "mark.svg").read_bytes())
 script = script.replace("assets/mark.svg", logo).replace("assets/icons.svg#", "#symbol-")
 icons = icons.replace("<svg ", '<svg hidden style="display:none" ').replace('id="', 'id="symbol-')
+for name, mime in [("prm.png", "png"), ("bearing.svg", "svg+xml")]:
+    # Only replace the display URLs. Backups keep portable asset identifiers.
+    script = script.replace("embedded/" + name, "data:image/" + mime + ";base64," + encode((assets / name).read_bytes()))
 digest = encode(hashlib.sha256(script.encode()).digest())
 html = html.replace("assets/mark.svg", logo)
 html = html.replace("default-src 'self';", f"default-src 'none'; script-src 'sha256-{digest}'; font-src data:;")

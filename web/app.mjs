@@ -11,7 +11,9 @@ import {
   item,
   today,
 } from './model.mjs'
-import { header, editor, printView, esc, icon, btn, input } from './ui.mjs'
+import { applyBrand, brands, logoUrl, saveBrand } from './brands.mjs'
+import { editOnPage, paginate, sizePaper, updateValue } from './paper.mjs'
+import { header, editor, esc, icon, btn, input } from './ui.mjs'
 import * as db from './store.mjs'
 
 const $ = (s) => document.querySelector(s)
@@ -30,6 +32,7 @@ let past = [],
   toastTimer,
   dialogActions = {}
 const historyLimit = 60
+let paperMode = true
 
 function toast(msg) {
   $('#toast').textContent = msg
@@ -81,6 +84,7 @@ function openDoc(row) {
   key = row?.id ?? db.id()
   revision = row?.rev ?? null
   doc = row.doc
+  doc.brand ??= ''
   past = []
   future = []
   editKey = null
@@ -94,7 +98,7 @@ function openDoc(row) {
   window.scrollTo(0, 0)
 }
 function render() {
-  main.innerHTML = editor(doc)
+  main.innerHTML = editor(doc, paperMode)
   refresh()
 }
 function refresh() {
@@ -121,9 +125,21 @@ function refresh() {
     if (el.value.trim()) el.setAttribute('aria-invalid', 'true')
   }
   if (!saved) $('#warning').setAttribute('tabindex', '-1')
-  $('#paper').innerHTML = Object.keys(validate(doc)).length
-    ? 'اطلاعات سند کامل نیست. پیش از چاپ، از گزینه پیش‌نمایش استفاده کنید.'
-    : printView(doc)
+  drawPages(sums)
+}
+function drawPages(sums = calculate(doc)) {
+  paginate(doc, sums)
+  const errors = validate(doc, sums)
+  $('#paper').dataset.invalid = String(Object.keys(errors).length > 0)
+  const numericErrors = sums.errors
+  for (const name in errors) {
+    const target = document.querySelector('[data-edit="' + name + '"]')
+    if (target && name in numericErrors) target.setAttribute('aria-invalid', 'true')
+  }
+  if ($('#paper').dataset.overflow === 'true')
+    $('#warning').append(
+      'متن یک بخش از فضای چاپ بزرگ‌تر است. متن را کوتاه کنید یا چاپ فشرده را انتخاب کنید.',
+    )
 }
 function change(fn, field = null) {
   if (!field || field !== editKey) {
@@ -148,7 +164,7 @@ function travel(from, to) {
 
 main.addEventListener('input', (e) => {
   const el = e.target,
-    k = el.dataset.key
+    k = el.dataset.key ?? el.dataset.path
   if (!k) return
   if (k === 'currency') {
     const currency = el.value
@@ -184,10 +200,17 @@ main.addEventListener('input', (e) => {
         ? latin(el.value).replace('٫', '.')
         : el.value
   change(() => {
-    if (k.includes('.')) {
-      const [i, prop] = k.split('.')
-      doc.items[i][prop] = value
-    } else doc[k] = value
+    updateValue(doc, k, value)
+    if (el.id === 'inline') {
+      const field = main.querySelector('[data-key="' + k + '"]')
+      if (field)
+        field.value =
+          field.dataset.num === 'money' && parse(value) !== null
+            ? money(parse(value))
+            : field.dataset.num || k === 'number'
+              ? fa(value)
+              : value
+    }
   }, k)
 })
 main.addEventListener('focusin', ({ target: el }) => {
@@ -297,8 +320,12 @@ function rowMenu(i) {
   }
   show(
     'ردیف ' + fa(i + 1),
-    `<div class="options">${btn('catalog', 'archive', 'انتخاب کالا از بایگانی')}${btn('copy', 'copy', 'تکثیر ردیف')}${btn('up', 'arrow-up', 'انتقال به بالا', '', !i ? 'disabled' : '')}${btn('down', 'arrow-down', 'انتقال به پایین', '', i === end ? 'disabled' : '')}</div>`,
+    `<div class="options">${btn('catalog', 'archive', 'انتخاب کالا از بایگانی')}${btn('copy', 'copy', 'تکثیر ردیف')}${btn('up', 'arrow-up', 'انتقال به بالا', '', !i ? 'disabled' : '')}${btn('down', 'arrow-down', 'انتقال به پایین', '', i === end ? 'disabled' : '')}${btn('remove', 'trash-2', 'حذف ردیف', 'danger')}</div>`,
     {
+      remove: () => {
+        modal.close()
+        actions.remove(i)
+      },
       catalog: () => catalog(i),
       up: () => move(-1),
       down: () => move(1),
@@ -309,28 +336,56 @@ function rowMenu(i) {
     },
   )
 }
-function output(print = false) {
+function output() {
+  if ($('#paper').dataset.overflow === 'true')
+    return toast('محتوا جا نمی‌شود. متن را کوتاه کنید یا چاپ فشرده را انتخاب کنید.')
+
   const errors = validate(doc)
   const field = Object.keys(errors)[0]
   if (field) {
-    const el = $('[data-key="' + field + '"]') || $('[data-action="' + field + '"]')
+    const path = ['buyer', 'seller'].includes(field) ? field + '.name' : field
+    const el =
+      (paperMode && $('[data-edit="' + path + '"]')) ||
+      $('[data-key="' + field + '"]') ||
+      $('[data-action="' + field + '"]')
     el?.setAttribute('aria-invalid', 'true')
     el?.focus()
     toast(errors[field])
     return
   }
-  if (print) {
-    modal.close()
-    document.title = doc.title + ' ' + doc.number
-    window.print()
-    document.title = 'فاکتوریار | ساخت پیش‌فاکتور'
-  } else
-    show(
-      'پیش‌نمایش چاپ',
-      `<div class="preview-tools">${btn('print', 'printer', 'چاپ و PDF', 'primary')}${btn('close', 'pencil', 'ادامه ویرایش', 'outline')}</div><div class="preview">${printView(doc)}</div>`,
-      { print: () => output(true) },
-      'wide',
+  modal.close()
+  document.title = doc.title + ' ' + doc.number
+  window.print()
+  document.title = 'فاکتوریار | ساخت پیش‌فاکتور'
+}
+function selectBrand(id) {
+  if (doc.brand === id) return
+  const swap = () => change(() => applyBrand(doc, id))
+  if (!doc.sample && (doc.seller.name || doc.bank || doc.stamp || doc.notes)) {
+    confirmAction(
+      'تغییر سربرگ به ' + brands[id].name,
+      'فروشنده، لوگو، مهر، شرایط، اعتبار و اطلاعات پرداخت از قالب جایگزین می‌شوند. خریدار و اقلام حفظ می‌شوند.',
+      'تغییر سربرگ',
+      swap,
     )
+  } else swap()
+}
+function storeBrand() {
+  if (validate(doc).days) return toast(validate(doc).days)
+  if (!doc.seller.name.trim()) return toast('نام فروشنده را وارد کنید.')
+  confirmAction(
+    'ذخیره قالب ' + brands[doc.brand].name,
+    'مشخصات فروشنده، لوگو، رنگ، مهر، شرایط، اعتبار و اطلاعات پرداخت برای سندهای جدید در این مرورگر ذخیره می‌شوند.',
+    'ذخیره قالب',
+    () => {
+      try {
+        saveBrand(doc)
+        toast('قالب ذخیره شد.')
+      } catch {
+        toast('فضای مرورگر برای ذخیره قالب کافی نیست.')
+      }
+    },
+  )
 }
 function imageDialog(prop) {
   const title = prop === 'logo' ? 'لوگو' : 'مهر و امضا'
@@ -372,7 +427,10 @@ function create(copy = false, source = doc) {
   const number = db.nextNumber(rows)
   const fresh = blank(number)
   if (copy) Object.assign(fresh, structuredClone(source), { number, date: today() })
-  else if (!source.sample) {
+  else if (source.brand) {
+    applyBrand(fresh, source.brand)
+    if (!source.sample) fresh.currency = source.currency
+  } else if (!source.sample) {
     for (const k of [
       'seller',
       'logo',
@@ -385,7 +443,7 @@ function create(copy = false, source = doc) {
       'bank',
     ])
       fresh[k] = structuredClone(source[k])
-  }
+  } else applyBrand(fresh, 'prm')
   openDoc({ doc: fresh })
 }
 function archive() {
@@ -476,9 +534,9 @@ function backup() {
 function help() {
   show(
     'راهنمای فاکتوریار',
-    `<h3>شروع کار</h3><p>سند اول نمونه است. «پیش‌فاکتور جدید» یک فرم خالی باز می‌کند. در سندهای بعدی، اطلاعات فروشنده و ظاهر سند قبلی حفظ می‌شود. از بایگانی می‌توانید یک سند را تکثیر کنید.</p>
+    `<h3>شروع کار</h3><p>روی متن یا اعداد برگه A4 بزنید و همان‌جا ویرایش کنید. برای تنظیم اندازه روی درصد بزرگ‌نمایی بزنید. «ویرایش فرم» همه فیلدها را نشان می‌دهد. سند اول نمونه است. پیش از ساخت سند جدید، با «ذخیره قالب» اطلاعات فروشنده و شرایط دلخواه را برای سربرگ انتخابی ذخیره کنید. از بایگانی می‌توانید یک سند را تکثیر کنید.</p>
   <h3>ویرایش و محاسبات</h3><p>روی مشخصات طرفین و خانه‌های جدول بزنید. منوی سه نقطه هر ردیف برای جابه‌جایی، تکثیر و انتخاب کالا از بایگانی است. تخفیف ردیف‌ها پیش از تخفیف کل اعمال می‌شود. مالیات روی مانده محاسبه و ارسال در آخر اضافه می‌شود. هر مبلغ به نزدیک‌ترین واحد پول گرد می‌شود.</p>
-  <h3>خروجی PDF</h3><p>پس از انتخاب چاپ و PDF، در پنجره چاپ گزینه Save as PDF و اندازه A4 را انتخاب کنید. سربرگ و پابرگ مرورگر را خاموش کنید.</p><p>اسناد در این مرورگر ذخیره می‌شوند. برای نگهداری بلندمدت از بایگانی پشتیبان بگیرید.</p>`,
+  <h3>خروجی PDF</h3><p>پس از انتخاب چاپ و PDF، در پنجره چاپ گزینه Save as PDF و اندازه A4، مقیاس ۱۰۰٪ و حاشیه صفر را انتخاب کنید. سربرگ و پابرگ مرورگر را خاموش کنید.</p><p>اسناد در این مرورگر ذخیره می‌شوند. برای نگهداری بلندمدت از بایگانی پشتیبان بگیرید.</p>`,
   )
 }
 const actions = {
@@ -493,7 +551,12 @@ const actions = {
   buyer: () => parties('buyer'),
   add: () => {
     change(() => doc.items.push(item()))
-    $('[data-key="' + (doc.items.length - 1) + '.name"]').focus()
+    const path = doc.items.length - 1 + '.name'
+    if (paperMode) {
+      const target = $('[data-edit="' + path + '"]')
+      target.scrollIntoView({ block: 'center' })
+      editOnPage(doc, target)
+    } else $('[data-key="' + path + '"]').focus()
   },
   remove: (i) =>
     change(() => {
@@ -504,8 +567,22 @@ const actions = {
   color: (_, el) => change(() => (doc.color = el.dataset.color)),
   logo: () => imageDialog('logo'),
   stamp: () => imageDialog('stamp'),
-  preview: () => output(),
-  print: () => output(true),
+  preview: () => {
+    paperMode = !paperMode
+    render()
+  },
+  print: output,
+  whole: () => sizePaper('whole'),
+  currency: () => {
+    const field = $('[data-key="currency"]')
+    field.value = doc.currency === 'تومان' ? 'ریال' : 'تومان'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  },
+  smaller: () => sizePaper(-1),
+  bigger: () => sizePaper(1),
+  fit: () => sizePaper('fit'),
+  brand: (_, el) => selectBrand(el.dataset.brand),
+  'save-brand': storeBrand,
   recover: () => {
     if (conflict) {
       key = db.id()
@@ -518,6 +595,8 @@ const actions = {
   'export-one': () => download([doc]),
 }
 document.addEventListener('click', (e) => {
+  const target = e.target.closest('[data-edit]')
+  if (target && !modal.open) return editOnPage(doc, target)
   const el = e.target.closest('[data-action]')
   if (!el) return
   const action = el.dataset.action
@@ -552,6 +631,14 @@ window.addEventListener('storage', (e) => {
     refresh()
   }
 })
+main.addEventListener('keydown', (e) => {
+  if (e.target.dataset.edit && ['Enter', ' '].includes(e.key)) {
+    e.preventDefault()
+    editOnPage(doc, e.target)
+  }
+})
+window.addEventListener('resize', () => sizePaper())
+document.fonts.addEventListener('loadingdone', () => drawPages())
 const rows = list()
 let current
 try {
@@ -559,4 +646,10 @@ try {
 } catch {
   /* storage disabled */
 }
-openDoc(rows.find((row) => row.id === current) || rows[0] || { doc: example() })
+const initial = rows.find((row) => row.id === current) || rows[0]
+if (initial) openDoc(initial)
+else {
+  const sample = example()
+  applyBrand(sample, 'prm')
+  openDoc({ doc: sample })
+}

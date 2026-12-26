@@ -110,3 +110,42 @@ test('no stale overwrites, safe restore, rollback on quota errors', () => {
   db.remove({ id: 'a', rev })
   assert.equal(db.save('a', doc, rev), null)
 })
+
+test('existing archives and built-in logos remain compatible', () => {
+  const old = example()
+  delete old.brand
+  assert.ok(isDocument(old))
+  for (const name of ['prm', 'bearing']) {
+    const logo = name === 'prm' ? 'assets/prm.png' : 'assets/bearing.svg'
+    assert.ok(isDocument({ ...old, brand: name, logo }))
+    assert.equal(isDocument({ ...old, brand: name, stamp: logo }), false)
+  }
+  assert.equal(isDocument({ ...old, brand: 'other' }), false)
+})
+
+test('switching seller profiles isolates payment and stamp while preserving the order', async () => {
+  const { applyBrand, saveBrand } = await import('../web/brands.mjs')
+  globalThis.localStorage = {
+    getItem(k) {
+      return this[k] ?? null
+    },
+    setItem(k, v) {
+      this[k] = v
+    },
+  }
+  const doc = example()
+  const original = structuredClone(doc)
+  applyBrand(doc, 'prm')
+  doc.bank = 'اطلاعات آزمایشی'
+  doc.stamp = 'data:image/png;base64,QQ=='
+  saveBrand(doc)
+  applyBrand(doc, 'bearing')
+  assert.equal(doc.bank, '')
+  assert.equal(doc.stamp, '')
+  assert.equal(doc.seller.name, 'برینگ آنلاین')
+  applyBrand(doc, 'prm')
+  assert.equal(doc.bank, 'اطلاعات آزمایشی')
+  assert.equal(doc.stamp, 'data:image/png;base64,QQ==')
+  for (const property of ['buyer', 'items', 'number', 'date', 'tax', 'discount', 'currency'])
+    assert.deepEqual(doc[property], original[property])
+})
