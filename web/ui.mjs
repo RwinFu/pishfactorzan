@@ -11,7 +11,7 @@ export function btn(action, symbol, label, cls = '', attrs = '') {
   return `<button type="button" class="${cls}" data-action="${action}" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}>${symbol ? icon(symbol) : ''}${cls.includes('square') ? '' : `<span>${esc(label)}</span>`}</button>`
 }
 export const input = (key, value, label, attrs = '') =>
-  `<input data-key="${key}" aria-label="${label}" value="${esc(value)}" placeholder="${label}" ${attrs}>`
+  `<input data-key="${key}" aria-label="${esc(label)}" value="${esc(value)}" placeholder="${esc(label)}" ${attrs}>`
 const numberField = (unit, key, value, label, type = 'money') => {
   const n = type === 'money' ? amount(value, unit) : null
   return input(
@@ -71,7 +71,7 @@ export function editor(d, paperMode) {
     <div class="workspace">
       <div class="desk">
         <div class="paper-tools">
-          <div class="actions">${btn('add', 'plus', 'افزودن ردیف', 'light')}${btn('seller', 'building-2', 'فروشنده')}${btn('buyer', 'user-round', 'خریدار')}</div>
+          <div class="actions">${btn('add', 'plus', 'افزودن ردیف', 'light')}${btn('columns', 'plus', 'افزودن ستون', 'light')}${btn('seller', 'building-2', 'فروشنده')}${btn('buyer', 'user-round', 'خریدار')}</div>
           <div class="actions"><button data-action="whole" aria-pressed="false">کل برگه</button><span id="pages"></span>
           <button data-action="smaller" aria-label="کوچک‌نمایی">−</button>
           <button data-action="fit" id="scale" title="اندازه متناسب با صفحه"></button>
@@ -103,8 +103,8 @@ export function editor(d, paperMode) {
             : ''
         }
         <section class="card products">
-          <div class="between">${heading('package', 'کالا و خدمات', `<span class="count">${fa(d.items.length)}</span>`)}
-          ${btn('add', 'plus', 'افزودن ردیف', 'light')}</div>
+          <div class="between product-heading">${heading('package', 'کالا و خدمات', `<span class="count">${fa(d.items.length)}</span>`)}
+          ${btn('add', 'plus', 'افزودن ردیف', 'light')}${btn('columns', 'plus', 'افزودن ستون', 'light')}</div>
           <div class="row labels"><span>ردیف</span><span>شرح کالا یا خدمت</span><span>تعداد</span><span>واحد</span><span>قیمت واحد</span><span>تخفیف ٪</span><span>مبلغ کل</span></div>
           ${d.items
             .map(
@@ -118,6 +118,7 @@ export function editor(d, paperMode) {
             <b class="amount" id="line${i}"></b>
             <div class="row-actions">${btn('row', 'ellipsis-vertical', 'عملیات ردیف ' + fa(i + 1), 'square')}${btn('remove', 'trash-2', 'حذف ردیف ' + fa(i + 1), 'square danger')}</div>
             ${offer ? `<div class="row-extra"><label>برند تجاری ${input(i + '.maker', r.maker, 'برند تجاری', 'dir="auto" maxlength="60"')}</label><label>زمان تحویل ${input(i + '.lead', r.lead, 'زمان تحویل', 'maxlength="80"')}</label></div>` : ''}
+            ${d.columns.length ? `<div class="row-extra custom-fields">${d.columns.map((c, j) => `<label>${esc(c.label)}${input(i + '.extra.' + j, r.extra[j], c.label, 'dir="auto" maxlength="250"')}</label>`).join('')}</div>` : ''}
           </div>`,
             )
             .join('')}
@@ -165,7 +166,8 @@ export function editor(d, paperMode) {
           ${heading('palette', 'شخصی‌سازی')}
           <label>عنوان سند ${input('title', d.title, 'عنوان سند', 'maxlength="60"')}</label>
           <div class="between swatches">رنگ قالب<div>${colors.map((c, i) => `<button aria-label="${['سبز', 'آبی', 'بنفش', 'صورتی', 'نارنجی', 'خاکستری', 'سرمه‌ای', 'فیروزه‌ای'][i]}" data-action="color" data-color="${c}" style="--swatch:${c}" aria-pressed="${c === d.color}">${c === d.color ? icon('check') : ''}</button>`).join('')}</div></div>
-          <div class="images">${['logo', 'stamp'].map((key, i) => `<button data-action="${key}">${d[key] ? `<img src="${logoUrl(d[key])}" alt="">` : icon(i ? 'signature' : 'image-plus')}${i ? 'مهر و امضا' : d.logo ? 'تغییر لوگو' : 'افزودن لوگو'}</button>`).join('')}</div>
+          <div class="images">${['logo', 'stamp', 'signature'].map((key, i) => `<button data-action="${key}">${d[key] ? `<img src="${logoUrl(d[key])}" alt="">` : icon(['image-plus', 'image', 'signature'][i])}${['لوگو', 'مهر', 'امضا'][i]}</button>`).join('')}</div>
+          <small class="mark-tip">برای جابه‌جایی، مهر یا امضا را روی برگه بکشید. برای تغییر اندازه روی تصویر بزنید.</small>
           ${offer ? `<label class="between">چاپ جمع نهایی<input type="checkbox" data-key="showTotal" ${d.showTotal ? 'checked' : ''}></label>` : ''}
           <label class="between">${offer ? 'بخش امضای فروشنده' : 'جای امضای طرفین'}<input type="checkbox" data-key="signatures" ${d.signatures ? 'checked' : ''}></label>
           <label class="between">چاپ فشرده<input type="checkbox" data-key="compact" ${d.compact ? 'checked' : ''}></label>

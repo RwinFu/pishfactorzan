@@ -1370,7 +1370,8 @@ hr {
 .sheet th:nth-child(6) {
   width: 10%;
 }
-.sheet td:nth-child(2) {
+.sheet table:not(.with-extras) td:nth-child(2),
+.sheet td[data-base='1'] {
   text-align: right;
   padding-inline-start: 9px;
 }
@@ -1442,12 +1443,12 @@ hr {
   width: 45%;
   font-weight: 640;
 }
-.sign img {
-  height: 74px;
-  width: 144px;
-  display: block;
-  margin: auto;
-  object-fit: contain;
+.sign .stamp-space {
+  height: 19mm;
+  margin: 0;
+}
+.compact .sign .stamp-space {
+  height: 14mm;
 }
 .page-foot {
   gap: 12px;
@@ -1818,7 +1819,13 @@ hr {
 .offer .offer-products th:nth-child(6) {
   width: 16.3%;
 }
-.offer .offer-products td:is(:first-child, :nth-child(2), :nth-child(4), :nth-child(6), :nth-child(7)) {
+.offer
+  .offer-products
+  table:not(.with-extras)
+  td:is(:first-child, :nth-child(2), :nth-child(4), :nth-child(6), :nth-child(7)),
+.offer
+  .with-extras
+  td:is([data-base='0'], [data-base='1'], [data-base='3'], [data-base='5'], [data-base='6']) {
   font:
     800 12pt/1.4 'Segoe UI',
     'Vazirmatn Variable',
@@ -1868,14 +1875,6 @@ hr {
 .stamp-space {
   height: 42mm;
   margin-bottom: 10mm;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.stamp-space img {
-  width: 66mm;
-  height: 40mm;
-  object-fit: contain;
 }
 .letter-foot {
   display: flex;
@@ -1942,9 +1941,6 @@ hr {
   height: 26mm;
   margin-bottom: 2mm;
 }
-.offer.compact .stamp-space img {
-  height: 26mm;
-}
 .doc-options,
 .letter-fields > div:last-child,
 .row-extra {
@@ -1995,15 +1991,6 @@ hr {
   white-space: nowrap;
 }
 @media screen {
-  .offer .stamp-space:empty::after {
-    content: 'افزودن مهر و امضا';
-    font: 12px 'Vazirmatn Variable';
-    color: #738399;
-    padding: 12px 24px;
-    border: 1px dashed #c5ccd3;
-    border-radius: 6px;
-  }
-  .whole .offer .stamp-space:empty::after,
   .whole .optional:has(.editable:empty) {
     visibility: hidden;
   }
@@ -2078,5 +2065,167 @@ hr {
   .swatches button {
     width: 17px;
     min-height: 17px;
+  }
+}
+
+.images {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.images button {
+  padding-inline: 4px;
+}
+.mark-tip {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px 0;
+  line-height: 1.9;
+}
+.sheet .paper-mark {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: transparent;
+  min-height: 0;
+  border-radius: 4px;
+}
+.paper-mark > * {
+  pointer-events: none;
+}
+.paper-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.sheet .empty-mark {
+  z-index: 1;
+  width: 30mm;
+  height: 12mm;
+  color: #586e7f;
+  gap: 4px;
+  font: 500 14px 'Vazirmatn Variable';
+  border: 1px dashed #aab8c5;
+}
+@media screen {
+  .sheet .paper-mark:is(:hover, :focus-visible, .moving) {
+    outline: 1.5px dashed var(--accent);
+    background: #087f6910;
+  }
+  .sheet .moving {
+    cursor: grabbing;
+    z-index: 4;
+  }
+  .whole .empty-mark {
+    display: none;
+  }
+}
+@media print {
+  .sheet .empty-mark {
+    display: none;
+  }
+  .sheet .paper-mark {
+    outline: none;
+    box-shadow: none;
+  }
+}
+.product-heading,
+.paper-tools .actions,
+.bottom {
+  flex-wrap: wrap;
+}
+.product-heading {
+  gap: 6px;
+}
+.product-heading .section-title {
+  margin-inline-end: auto;
+}
+.custom-fields label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.custom-fields input {
+  margin-top: 4px;
+}
+.sheet table.with-extras th {
+  width: auto !important;
+}
+.sheet table.with-extras :is(th, td) {
+  overflow-wrap: anywhere;
+  padding-inline: 2px;
+  font-size: 0.95em;
+}
+.sheet.offer table.with-extras :is(th, td) {
+  font-size: 10pt;
+}
+.sheet .with-extras .editable:empty:after {
+  content: '…';
+}
+.sheet .with-extras td .model-name {
+  unicode-bidi: plaintext;
+}
+.sheet .edit-column {
+  font: inherit;
+  border-radius: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: block;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+}
+@media screen {
+  .sheet .edit-column:hover {
+    color: var(--accent);
+  }
+}
+.column-form,
+.placement {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.column-form label:first-child,
+.column-form p,
+.placement > * {
+  grid-column: 1/-1;
+}
+.column-form :is(input, select),
+.placement :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.placement input {
+  accent-color: var(--accent);
+  padding: 0;
+}
+.column-entry {
+  display: flex;
+  justify-content: space-between;
+}
+.column-entry button span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media screen and (max-width: 710px) {
+  .product-heading .section-title {
+    width: 100%;
+  }
+  .paper-tools .actions:first-child {
+    gap: 4px;
+  }
+  .paper-tools .actions:first-child button {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  .paper-tools .actions:first-child button:not(.light) .icon {
+    display: none;
   }
 }

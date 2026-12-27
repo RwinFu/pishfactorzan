@@ -28,7 +28,18 @@ const offerNotes = [
   'اعتبار پیشنهاد قیمت محدود می‌باشد.',
 ].join('\n')
 const storageKey = (id, layout) => 'factor-yar:letterhead:' + (layout === 'offer' ? 'offer:' : '') + id
-const fields = ['seller', 'logo', 'stamp', 'color', 'bank', 'notes', 'days']
+const fields = [
+  'seller',
+  'logo',
+  'stamp',
+  'signature',
+  'marks',
+  'color',
+  'bank',
+  'notes',
+  'days',
+  'columns',
+]
 function extract(doc, layout = doc.layout) {
   const keys = layout === 'offer' ? [...fields, 'letter', 'title', 'signatures', 'showTotal'] : fields
   return Object.fromEntries(keys.map((k) => [k, structuredClone(doc[k])]))
@@ -42,7 +53,14 @@ export function profile(id, layout = 'offer') {
     d = blank('')
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey(id, layout)))
-    if (saved && fields.every((k) => Object.hasOwn(saved, k)) && isDocument({ ...d, ...saved }))
+    if (
+      saved &&
+      ['seller', 'logo', 'stamp', 'color', 'bank', 'notes', 'days'].every((k) =>
+        Object.hasOwn(saved, k),
+      ) &&
+      Array.isArray(saved.columns ?? []) &&
+      isDocument({ ...d, ...saved, items: [{ ...item(), extra: (saved.columns ?? []).map(() => '') }] })
+    )
       return extract({ ...d, ...saved }, layout)
   } catch {
     /* Built-ins work even with browser storage disabled. */
@@ -74,8 +92,14 @@ export function profile(id, layout = 'offer') {
     notes: layout === 'offer' ? offerNotes : b.notes,
   }
 }
-export function applyBrand(doc, id) {
-  Object.assign(doc, profile(id, doc.layout), { brand: id })
+export function applyBrand(doc, id, newDocument = false) {
+  const { columns, ...settings } = profile(id, doc.layout)
+  Object.assign(doc, settings, { brand: id })
+  // Switching seller on an existing document must never replace filled columns.
+  if (newDocument) {
+    doc.columns = columns
+    for (const row of doc.items) row.extra = columns.map(() => '')
+  }
 }
 
 // Keep generated HTML self-contained while using identical backup keys on the web.

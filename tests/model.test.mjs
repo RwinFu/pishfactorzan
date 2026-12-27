@@ -182,3 +182,45 @@ test('old documents keep their layout, amounts and item text', async () => {
   assert.equal(calculate(restored).total, 14107500n)
   assert.equal(db.nextNumber([{ doc: { number: '۴۰۵/پ/۱۲۳۴' } }]), '1235')
 })
+
+test('custom fields retain their data across moves, conversion and deletion', async () => {
+  const { setColumn, removeColumn, orderedColumns } = await import('../web/columns.mjs')
+  const d = example()
+  const total = calculate(d).total
+  setColumn(d, 0, { label: 'کد فنی', slot: 2, weight: 14 })
+  setColumn(d, 1, { label: 'مبدأ', slot: 5, weight: 9 })
+  d.items[0].extra = ['A-321', 'DE']
+  setColumn(d, 0, { label: 'کد', slot: 6, weight: 21 })
+  assert.deepEqual(
+    orderedColumns(d)
+      .map((c) => c.custom)
+      .filter((n) => n !== undefined),
+    [1, 0],
+  )
+  assert.deepEqual(d.items[0].extra, ['A-321', 'DE'])
+  assert.equal(calculate(d).total, total)
+  assert.ok(isDocument(d))
+  assert.deepEqual(converted(d).items[0].extra, d.items[0].extra)
+  removeColumn(d, 0)
+  assert.deepEqual(d.items[0].extra, ['DE'])
+  assert.ok(isDocument(d))
+  d.items[0].extra.push('orphan')
+  assert.equal(isDocument(d), false)
+})
+test('restoring legacy stamp and validating independent marks and custom fields', async () => {
+  const { upgrade } = await import('../web/model.mjs')
+  const { columns, signature, marks, ...legacy } = example()
+  legacy.stamp = 'data:image/png;base64,QQ=='
+  for (const row of legacy.items) delete row.extra
+  assert.ok(isDocument(legacy))
+  const restored = upgrade(legacy)
+  assert.equal(restored.stamp, legacy.stamp)
+  assert.equal(restored.signature, '')
+  assert.deepEqual(restored.items[0].extra, [])
+  restored.marks.signature = { page: 2, x: 0.5, y: 0.6, width: 30 }
+  assert.ok(isDocument(restored))
+  assert.equal(isDocument({ ...restored, signature: 'assets/prm.png' }), false)
+  assert.equal(isDocument({ ...restored, columns: [{ label: '', slot: 0, weight: 14 }] }), false)
+  restored.marks.signature.y = 1.1
+  assert.equal(isDocument(restored), false)
+})

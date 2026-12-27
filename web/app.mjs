@@ -1,5 +1,8 @@
+import { baseLabels, removeColumn, setColumn } from './columns.mjs'
+import { markNames, enableDragging } from './marks.mjs'
 import {
   converted,
+  defaultMark,
   blank,
   amount,
   fa,
@@ -357,7 +360,7 @@ function rowMenu(i) {
       down: () => move(1),
       copy: () => {
         modal.close()
-        change(() => doc.items.splice(i + 1, 0, { ...doc.items[i] }))
+        change(() => doc.items.splice(i + 1, 0, structuredClone(doc.items[i])))
       },
     },
   )
@@ -387,10 +390,10 @@ function output() {
 function selectBrand(id) {
   if (doc.brand === id) return
   const swap = () => change(() => applyBrand(doc, id))
-  if (!doc.sample && (doc.seller.name || doc.bank || doc.stamp || doc.notes)) {
+  if (doc.stamp || doc.signature || (!doc.sample && (doc.seller.name || doc.bank || doc.notes))) {
     confirmAction(
       'تغییر سربرگ به ' + brands[id].name,
-      'فروشنده، لوگو، مهر، شرایط، اعتبار و اطلاعات پرداخت از قالب جایگزین می‌شوند. خریدار و اقلام حفظ می‌شوند.',
+      'فروشنده، لوگو، مهر و امضا، شرایط، اعتبار و اطلاعات پرداخت از قالب جایگزین می‌شوند. خریدار و اقلام حفظ می‌شوند.',
       'تغییر سربرگ',
       swap,
     )
@@ -401,7 +404,7 @@ function storeBrand() {
   if (!doc.seller.name.trim()) return toast('نام فروشنده را وارد کنید.')
   confirmAction(
     'ذخیره قالب ' + brands[doc.brand].name,
-    'مشخصات فروشنده، لوگو، رنگ، مهر، شرایط، اعتبار و اطلاعات پرداخت برای سندهای جدید در این مرورگر ذخیره می‌شوند.',
+    'مشخصات فروشنده، لوگو، رنگ، مهر و امضا و جای آن‌ها، ستون‌های دلخواه، شرایط، اعتبار و اطلاعات پرداخت برای سندهای جدید در این مرورگر ذخیره می‌شوند.',
     'ذخیره قالب',
     () => {
       try {
@@ -413,18 +416,116 @@ function storeBrand() {
     },
   )
 }
+function columnDialog(index = doc.columns.length) {
+  const existing = doc.columns[index]
+  const current = existing ?? { label: '', slot: 2, weight: 14 }
+  const options = (values, selected) =>
+    values
+      .map(
+        ([id, text]) =>
+          `<option value="${id}" ${selected === id ? 'selected' : ''}>${esc(text)}</option>`,
+      )
+      .join('')
+  const entries = doc.columns
+    .map(
+      (c, i) =>
+        `<div class="column-entry" data-row="${i}">${btn('edit', 'pencil', c.label)}${btn('remove', 'trash-2', 'حذف ' + c.label, 'danger square')}</div>`,
+    )
+    .join('')
+  const remove = (i) =>
+    confirmAction(
+      'حذف ستون',
+      `ستون «${doc.columns[i].label}» با تمام مقادیر آن حذف شود؟`,
+      'حذف ستون',
+      () => change(() => removeColumn(doc, i)),
+    )
+  show(
+    existing ? 'ویرایش ستون' : 'افزودن ستون',
+    `
+    <form class="column-form">
+      <label>عنوان ستون<input id="column-label" maxlength="60" required dir="auto" placeholder="مثلاً کد فنی" value="${esc(current.label)}"></label>
+      <label>محل ستون<select id="column-slot">${options(
+        baseLabels(doc.layout).map((text, i) => [i + 1, 'بعد از ' + text]),
+        current.slot,
+      )}</select></label>
+      <label>عرض نسبی<select id="column-width">${options(
+        [
+          [9, 'باریک'],
+          [14, 'معمولی'],
+          [21, 'عریض'],
+        ],
+        current.weight,
+      )}</select></label>
+      <p>مقدار هر ردیف را روی برگه وارد کنید. این ستون در محاسبهٔ مبلغ دخالت ندارد.</p>
+      <div class="bottom"><button type="submit" class="primary">${existing ? 'ثبت تغییرات' : 'افزودن ستون'}</button>
+      ${existing ? btn('delete', 'trash-2', 'حذف ستون', 'danger') : btn('close', null, 'انصراف', 'outline')}</div>
+    </form>${!existing && entries ? '<hr><h3>ستون‌های دلخواه</h3>' + entries : ''}`,
+    { edit: (i) => columnDialog(i), remove, delete: () => remove(index) },
+  )
+  const name = $('#column-label')
+  name.focus()
+  name.select()
+  modal.querySelector('form').onsubmit = (e) => {
+    e.preventDefault()
+    const label = name.value.trim()
+    if (!label) return name.focus()
+    const column = {
+      label,
+      slot: Number($('#column-slot').value),
+      weight: Number($('#column-width').value),
+    }
+    modal.close()
+    change(() => setColumn(doc, index, column))
+    const target = $(paperMode ? `[data-edit="0.extra.${index}"]` : `[data-key="0.extra.${index}"]`)
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    target.focus({ preventScroll: true })
+  }
+}
 function imageDialog(prop) {
-  const title = prop === 'logo' ? 'لوگو' : 'مهر و امضا'
+  const title = markNames[prop] ?? 'لوگو'
+  const mark = doc.marks[prop]
+  const pages = $('#paper').children.length
+  const placement = mark
+    ? `<div class="placement">
+    <label>عرض کادر تصویر <output id="mm">${fa(mark.width)}</output> میلی‌متر
+    <input type="range" id="mark-width" min="18" max="90" value="${mark.width}"></label>
+    ${pages > 1 || mark.page ? `<label>محل تصویر<select id="mark-page"><option value="0">صفحهٔ آخر</option>${Array.from({ length: pages }, (_, i) => `<option value="${i + 1}" ${i + 1 === mark.page ? 'selected' : ''}>صفحهٔ ${fa(i + 1)}</option>`).join('')}</select></label>` : ''}
+    <p>برای جابه‌جایی، تصویر را روی برگه بکشید. با کلیدهای جهت‌نما هم می‌توانید جای آن را دقیق تنظیم کنید.</p>
+    <div class="bottom">${btn('apply', null, 'اعمال تنظیمات', 'primary')}${btn('reset', 'rotate-ccw', 'جای پیش‌فرض', 'outline')}</div></div>`
+    : ''
+  const apply = (data) => {
+    const width = Number($('#mark-width')?.value),
+      page = Number($('#mark-page')?.value ?? 0)
+    modal.close()
+    change(() => {
+      if (data) doc[prop] = data
+      if (mark) Object.assign(mark, { width, page })
+    })
+    if (paperMode && mark)
+      $(`[data-mark="${prop}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
   show(
     title,
-    `<p>فایل PNG، JPEG یا WebP تا ۵ مگابایت</p><input type="file" id="image" aria-label="انتخاب تصویر" accept="image/png,image/jpeg,image/webp"><p class="error"></p>${doc[prop] ? btn('clear', 'trash-2', 'حذف ' + title, 'danger') : ''}`,
+    `<p>فایل PNG، JPEG یا WebP تا ۵ مگابایت${prop === 'stamp' ? ' • اگر مهر و امضا در یک فایل هستند، همان فایل را اینجا انتخاب کنید.' : ''}</p>
+    <input type="file" id="image" aria-label="انتخاب تصویر" accept="image/png,image/jpeg,image/webp"><p class="error"></p>
+    ${doc[prop] ? btn('clear', 'trash-2', 'حذف ' + title, 'danger') : ''}${placement}`,
     {
+      apply: () => apply(),
+      reset: () => {
+        modal.close()
+        change(() => Object.assign(mark, { x: -1, y: -1, page: 0 }))
+      },
       clear: () => {
         modal.close()
-        change(() => (doc[prop] = ''))
+        change(() => {
+          doc[prop] = ''
+          if (mark) doc.marks[prop] = defaultMark(prop)
+        })
       },
     },
   )
+  if (mark) $('#mark-width').oninput = (e) => ($('#mm').textContent = fa(e.target.value))
+
   const el = $('#image')
   el.onchange = async () => {
     const file = el.files[0]
@@ -440,8 +541,7 @@ function imageDialog(prop) {
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
       img.close()
       if (modal.open && el.isConnected) {
-        modal.close()
-        change(() => (doc[prop] = canvas.toDataURL()))
+        apply(canvas.toDataURL())
       }
     } catch {
       if (el.isConnected) modal.querySelector('.error').textContent = 'تصویر معتبر و کم‌حجم انتخاب کنید.'
@@ -451,11 +551,13 @@ function imageDialog(prop) {
 function create(copy = false, source = doc) {
   const rows = list()
   const serial = db.nextNumber(rows)
-  const number = copy && source.layout === 'invoice' ? serial : letterNumber(serial)
+  const number = source.layout === 'invoice' ? serial : letterNumber(serial)
   const fresh = blank(number)
+  fresh.layout = source.layout
+  if (fresh.layout === 'invoice') fresh.title = 'پیش‌فاکتور'
   if (copy) Object.assign(fresh, structuredClone(source), { number, date: today() })
   else if (source.brand) {
-    applyBrand(fresh, source.brand)
+    applyBrand(fresh, source.brand, true)
     fresh.currency = source.currency
   } else if (!source.sample) {
     for (const k of [
@@ -463,6 +565,9 @@ function create(copy = false, source = doc) {
       'letter',
       'logo',
       'stamp',
+      'signature',
+      'marks',
+      'columns',
       'currency',
       'color',
       'title',
@@ -471,8 +576,9 @@ function create(copy = false, source = doc) {
       'bank',
     ])
       fresh[k] = structuredClone(source[k])
+    fresh.items[0].extra = fresh.columns.map(() => '')
   } else {
-    applyBrand(fresh, 'prm')
+    applyBrand(fresh, 'prm', true)
     fresh.currency = 'یورو'
   }
   openDoc({ doc: fresh })
@@ -567,10 +673,12 @@ function help() {
     'راهنمای فاکتوریار',
     `<h3>شروع کار</h3><p>روی متن یا اعداد برگه A4 بزنید و همان‌جا ویرایش کنید. برای تنظیم اندازه روی درصد بزرگ‌نمایی بزنید. «ویرایش فرم» همه فیلدها را نشان می‌دهد. سند اول نمونه است. پیش از ساخت سند جدید، با «ذخیره قالب» اطلاعات فروشنده و شرایط دلخواه را برای سربرگ انتخابی ذخیره کنید. از بایگانی می‌توانید یک سند را تکثیر کنید.</p>
   <h3>قالب پیشنهاد مالی</h3><p>مخاطب، متن نامه، برند تجاری، زمان تحویل و اطلاعات پایین نامه را مستقیم روی صفحه ویرایش کنید. هر خط توضیحات یک بند است. جمع نهایی در ستون کناری محاسبه می‌شود. در صورت اعمال تخفیف، مالیات یا ارسال، خلاصه نیز چاپ می‌شود. در غیر این صورت «چاپ جمع نهایی» اختیاری است. برای مهر و امضا روی قسمت پایین سمت چپ برگه بزنید.</p>
+  <h3>ستون، مهر و امضا</h3><p>با «افزودن ستون» نام، جایگاه و عرض ستون متنی را تعیین کنید. برای ویرایش یا حذف آن روی عنوان ستون بزنید. مهر و امضا را جداگانه اضافه کنید و هر کدام را با ماوس یا انگشت بکشید. روی تصویر بزنید تا اندازه و شمارهٔ صفحه را تغییر دهید. جای خالی مهر و امضا چاپ نمی‌شود.</p>
   <h3>ویرایش و محاسبات</h3><p>روی مشخصات طرفین و خانه‌های جدول بزنید. منوی سه نقطه هر ردیف برای جابه‌جایی، تکثیر و انتخاب کالا از بایگانی است. تخفیف ردیف‌ها پیش از تخفیف کل اعمال می‌شود. مالیات روی مانده محاسبه و ارسال در آخر اضافه می‌شود. مبالغ یورو تا دو رقم اعشار و ریال و تومان بدون اعشار محاسبه می‌شوند.</p>
   <h3>خروجی PDF</h3><p>پس از انتخاب چاپ و PDF، در پنجره چاپ گزینه Save as PDF و اندازه A4، مقیاس ۱۰۰٪ و حاشیه صفر را انتخاب کنید. سربرگ و پابرگ مرورگر را خاموش کنید.</p><p>اسناد در این مرورگر ذخیره می‌شوند. برای نگهداری بلندمدت از بایگانی پشتیبان بگیرید.</p>`,
   )
 }
+enableDragging(main, imageDialog, (kind, point) => change(() => Object.assign(doc.marks[kind], point)))
 const actions = {
   editor: () => window.scrollTo(0, 0),
   help,
@@ -582,7 +690,7 @@ const actions = {
   seller: () => parties('seller'),
   buyer: () => parties('buyer'),
   add: () => {
-    change(() => doc.items.push(item()))
+    change(() => doc.items.push({ ...item(), extra: doc.columns.map(() => '') }))
     const path = doc.items.length - 1 + '.name'
     if (paperMode) {
       const target = $('[data-edit="' + path + '"]')
@@ -593,12 +701,15 @@ const actions = {
   remove: (i) =>
     change(() => {
       doc.items.splice(i, 1)
-      if (!doc.items.length) doc.items.push(item())
+      if (!doc.items.length) doc.items.push({ ...item(), extra: doc.columns.map(() => '') })
     }),
   row: rowMenu,
   color: (_, el) => change(() => (doc.color = el.dataset.color)),
   logo: () => imageDialog('logo'),
   stamp: () => imageDialog('stamp'),
+  signature: () => imageDialog('signature'),
+  columns: () => columnDialog(),
+  'edit-column': (_, el) => columnDialog(Number(el.dataset.column)),
   preview: () => {
     paperMode = !paperMode
     render()

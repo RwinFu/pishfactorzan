@@ -1,16 +1,20 @@
+import { orderedColumns } from './columns.mjs'
+import { renderMarks } from './marks.mjs'
 import { fa, money, parse, amount } from './model.mjs'
 import { btn, esc } from './ui.mjs'
 import { logoUrl } from './brands.mjs'
 
 const $ = (s) => document.querySelector(s)
 export function valueAt(doc, path) {
-  const [a, b] = path.split('.')
+  const [a, b, c] = path.split('.')
+  if (b === 'extra') return doc.items[a].extra[c]
   if (!b) return doc[a]
   return (/^\d+$/.test(a) ? doc.items[a] : doc[a])[b]
 }
 export function updateValue(doc, path, value) {
-  const [a, b] = path.split('.')
-  if (!b) doc[a] = value
+  const [a, b, c] = path.split('.')
+  if (b === 'extra') doc.items[a].extra[c] = value
+  else if (!b) doc[a] = value
   else (/^\d+$/.test(a) ? doc.items[a] : doc[a])[b] = value
 }
 function element(html) {
@@ -53,7 +57,7 @@ export function sizePaper(direction) {
 }
 
 function editable(key, value, label, cls = '') {
-  return `<span tabindex="0" role="button" class="editable ${cls}" data-edit="${key}" aria-label="${label}" data-hint="${label}">${esc(value)}</span>`
+  return `<span tabindex="0" role="button" class="editable ${cls}" data-edit="${key}" aria-label="${esc(label)}" data-hint="${esc(label)}">${esc(value)}</span>`
 }
 function contact(doc, which, title) {
   const p = doc[which]
@@ -129,7 +133,7 @@ function conditions(d) {
 }
 function closing(d) {
   return element(`<div class="closing">
-    <div class="stamp-space" data-action="stamp">${d.stamp ? `<img src="${d.stamp}" alt="مهر و امضا">` : ''}</div>
+    <div class="stamp-space"></div>
     <div>${editable('letter.closing', d.letter.closing, 'عبارت پایانی')}</div>
     <div>${editable('letter.signer', d.letter.signer, 'نام امضاکننده')}</div>
   </div>`)
@@ -211,8 +215,40 @@ export function paginate(doc, s) {
     }
     if (over()) overflow = true
   }
+  const order = orderedColumns(doc)
+  function arrange(tr, i) {
+    const original = Array.from(tr.cells)
+    tr.replaceChildren(
+      ...order.map(({ base, custom }) => {
+        if (base !== undefined) {
+          original[base].dataset.base = base
+          return original[base]
+        }
+        const label = doc.columns[custom].label
+        if (i === undefined)
+          return element(
+            `<th><button type="button" class="edit-column" data-action="edit-column" data-column="${custom}" title="ویرایش ستون">${esc(label)}</button></th>`,
+          )
+        const path = i + '.extra.' + custom
+        return element(`<td>${editable(path, doc.items[i].extra[custom], label, 'model-name')}</td>`)
+      }),
+    )
+  }
   function startTable() {
     const t = offer ? offerTable(doc) : table(doc)
+    if (doc.columns.length) {
+      const grid = t.querySelector('table')
+      grid.classList.add('with-extras')
+      const total = order.reduce((n, col) => n + col.weight, 0)
+      const group = document.createElement('colgroup')
+      for (const col of order) {
+        const node = document.createElement('col')
+        node.style.width = (100 * col.weight) / total + '%'
+        group.append(node)
+      }
+      grid.prepend(group)
+      arrange(grid.tHead.rows[0])
+    }
     flow.append(t)
     body = t.querySelector('tbody')
   }
@@ -227,9 +263,10 @@ export function paginate(doc, s) {
   startTable()
   doc.items.forEach((r, i) => {
     const tr = (offer ? offerRow : row)(r, i, s.lines[i], doc.currency)
+    if (doc.columns.length) arrange(tr, i)
     body.append(tr)
     if (over()) {
-      if (body.children.length === 1) body.closest('.items-print').remove()
+      if (body.children.length === 1) body.closest('.items-print, .offer-products').remove()
       page()
       startTable()
       body.append(tr)
@@ -288,11 +325,11 @@ export function paginate(doc, s) {
     remaining = chars.slice(low).join('')
     if (remaining) page()
   } while (remaining)
-  if (offer && (doc.signatures || doc.stamp)) block(closing(doc))
-  else if (doc.signatures || doc.stamp)
+  if (offer && (doc.signatures || doc.stamp || doc.signature)) block(closing(doc))
+  else if (doc.signatures || doc.stamp || doc.signature)
     block(
       element(`<div class="sign">
-    <div data-action="stamp">${doc.signatures ? 'مهر و امضای فروشنده' : ''}${doc.stamp ? `<img alt="مهر" src="${doc.stamp}">` : ''}</div>
+    <div>${doc.signatures ? 'مهر و امضای فروشنده' : ''}<div class="stamp-space"></div></div>
     ${doc.signatures ? '<div>امضای خریدار</div>' : ''}</div>`),
     )
   paper
@@ -307,6 +344,7 @@ export function paginate(doc, s) {
   $('#pages').textContent = fa(paper.children.length) + ' صفحه A4'
   paper.dataset.overflow = String(overflow)
   sizePaper()
+  renderMarks(paper, doc)
 }
 
 function placeInput() {

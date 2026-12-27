@@ -52,6 +52,7 @@ export const item = (name = '', qty = '1', price = '', unit = 'عدد') => ({
   off: '0',
   maker: '',
   lead: '',
+  extra: [],
 })
 export function letterFields() {
   return {
@@ -67,21 +68,33 @@ export function letterFields() {
     fax: '',
   }
 }
+export function defaultMark(kind) {
+  return { x: -1, y: -1, page: 0, width: kind === 'stamp' ? 56 : 44 }
+}
+function additions() {
+  return {
+    columns: [],
+    signature: '',
+    marks: { stamp: defaultMark('stamp'), signature: defaultMark('signature') },
+  }
+}
 // Existing documents retain their original layout and all previously entered values.
 export function upgrade(d) {
   if (!d || !Array.isArray(d.items)) return d
   return {
+    ...additions(),
     brand: '',
     layout: 'invoice',
     letter: letterFields(),
     showTotal: false,
     ...d,
-    items: d.items.map((r) => ({ maker: '', lead: '', ...r })),
+    items: d.items.map((r) => ({ maker: '', lead: '', extra: [], ...r })),
   }
 }
 export function blank(number) {
   return {
     number,
+    ...additions(),
     layout: 'offer',
     letter: letterFields(),
     showTotal: false,
@@ -213,7 +226,34 @@ export function validate(doc, sums = calculate(doc)) {
   return { ...errors, ...sums.errors }
 }
 
+function validColumns(columns) {
+  return (
+    Array.isArray(columns) &&
+    columns.every(
+      (c) =>
+        c &&
+        typeof c.label === 'string' &&
+        c.label.trim() &&
+        c.label.length <= 60 &&
+        Number.isInteger(c.slot) &&
+        c.slot >= 1 &&
+        c.slot <= 7 &&
+        [9, 14, 21].includes(c.weight),
+    )
+  )
+}
+function validPlacement(m) {
+  return (
+    m &&
+    Number.isInteger(m.page) &&
+    m.page >= 0 &&
+    m.width >= 18 &&
+    m.width <= 90 &&
+    ((m.x === -1 && m.y === -1) || [m.x, m.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
+  )
+}
 function validShape(value, template) {
+  if (Array.isArray(template)) return Array.isArray(value)
   if (typeof template === 'object')
     return (
       value &&
@@ -230,17 +270,28 @@ function validShape(value, template) {
     )
   return typeof value === typeof template
 }
-export function isDocument(doc) {
+export function isDocument(raw) {
+  const doc = upgrade(raw)
   return !!(
-    validShape(upgrade(doc), blank('')) &&
+    validShape(doc, blank('')) &&
+    validColumns(doc.columns) &&
+    doc.items.every(
+      (row) =>
+        row.extra.length === doc.columns.length &&
+        row.extra.every((v) => typeof v === 'string' && v.length <= 250),
+    ) &&
+    validPlacement(doc.marks.stamp) &&
+    validPlacement(doc.marks.signature) &&
     ['invoice', 'offer'].includes(doc.layout ?? 'invoice') &&
     ['', 'prm', 'bearing'].includes(doc.brand ?? '') &&
     colors.includes(doc.color) &&
     ['percent', 'fixed'].includes(doc.mode) &&
     currencies.includes(doc.currency) &&
-    [['assets/prm.png', 'assets/bearing.svg'].includes(doc.logo) ? '' : doc.logo, doc.stamp].every(
-      (s) => !s || (s.length < 400000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s)),
-    )
+    [
+      ['assets/prm.png', 'assets/bearing.svg'].includes(doc.logo) ? '' : doc.logo,
+      doc.stamp,
+      doc.signature,
+    ].every((s) => !s || (s.length < 400000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s)))
   )
 }
 
